@@ -38,3 +38,11 @@ ruleset-only-schedule-and-push-run-the-tree	.github/workflows/freshness.yml	sche
 ruleset-pr-compares-the-tree-copy	.github/workflows/freshness.yml	bash "$script" scripts/monitoring/main-ruleset.expected.json	bash "$script" /dev/null	tests/ci/policy/workflows/repo/freshness-pr-scope.test.sh
 ruleset-base-is-the-base-of-the-event	.github/workflows/freshness.yml	BASE_SHA: ${{ github.event.pull_request.base.sha }}	BASE_SHA: ${{ github.event.pull_request.head.sha }}	tests/ci/policy/workflows/repo/freshness-pr-scope.test.sh
 ruleset-schedule-still-compares	.github/workflows/freshness.yml	bash ./scripts/monitoring/check-main-ruleset.sh	:	tests/ci/policy/workflows/repo/freshness-pr-scope.test.sh
+
+# The one commit that a person checked by hand, and the way out of a broken chain.
+push-guard-verified-from-is-a-hash	.github/workflows/pushes-to-main.yml	[[ "$VERIFIED_FROM" =~ ^[0-9a-f]{40}$ ]] ||	true ||	tests/ci/policy/workflows/repo/push-guard-trusts-the-commit-it-had.test.sh
+push-guard-verified-from-only-the-commit-main-had	.github/workflows/pushes-to-main.yml	if [ "$VERIFIED_FROM" = "$BEFORE" ]; then	if true; then	tests/ci/policy/workflows/repo/push-guard-trusts-the-commit-it-had.test.sh
+push-guard-verified-from-came-before	.github/workflows/pushes-to-main.yml	[ "$relation" = ahead ] ||	true ||	tests/ci/policy/workflows/repo/push-guard-trusts-the-commit-it-had.test.sh
+push-guard-verified-from-order-of-the-comparison	.github/workflows/pushes-to-main.yml	compare/${VERIFIED_FROM}...${BEFORE}	compare/${BEFORE}...${VERIFIED_FROM}	tests/ci/policy/workflows/repo/push-guard-trusts-the-commit-it-had.test.sh
+guard-ran-verified-from-is-not-asked-about	.github/workflows/freshness.yml	[ "$sha" != "$VERIFIED_FROM" ] || continue	true	tests/ci/policy/workflows/repo/recent-pushes-are-judged.test.sh
+guard-ran-only-the-verified-commit-is-skipped	.github/workflows/freshness.yml	[ "$sha" != "$VERIFIED_FROM" ] || continue	[ -z "$VERIFIED_FROM" ] || continue	tests/ci/policy/workflows/repo/recent-pushes-are-judged.test.sh

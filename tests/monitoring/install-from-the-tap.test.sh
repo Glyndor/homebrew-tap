@@ -65,7 +65,7 @@ case "$1" in
 		[ -z "${STUB_UNINSTALL_FAIL:-}" ] || exit 1
 		rm -f "$STATE/installed"; [ -z "${STUB_LOCK_ON_UNINSTALL:-}" ] || chmod 555 "$TAPDIR/Formula" ;;
 	test) n="$(calls test)"; [ -z "${STUB_TEST_FAIL:-}" ] && [ "${STUB_TEST_FAIL_NTH:-}" != "$n" ] ;;
-	list) [ -f "$STATE/installed" ] && echo "probe $(cat "$STATE/installed")" ;;
+	list) [ -f "$STATE/installed" ] && echo "probe $(cat "$STATE/installed")${STUB_KEEPS_KEG:+ $STUB_KEEPS_KEG}" ;;
 	upgrade)
 		[ -z "${STUB_UPGRADE_FAIL:-}" ] || exit 1
 		[ -z "${STUB_UPGRADE_NOOP:-}" ] || exit 0
@@ -96,6 +96,7 @@ check "a formula that installs, starts, passes its test and upgrades from the ve
 check "and says it installs, from which formula it went back, and the upgrade" "1" "$(said 'probe 5.0.0 installed from the formula of')"
 check "and what it went from and to" "1" "$(said 'went from 5.0.0 to 6.0.0 with brew upgrade')"
 check "and the program the user is left with is the new one" "probe 6.0.0" "$(PATH="$S/bin:$PATH" probe)"
+plant v5.0.0 v6.0.0; export STUB_KEEPS_KEG=4.0.0; check "an older keg listed after the new one does not read as the version installed" "0" "$(run)"; unset STUB_KEEPS_KEG
 
 plant v6.0.0
 check "a tap with no earlier version of the formula is exit 3" "3" "$(run)"

@@ -29,7 +29,9 @@ fail() {
 	exit 1
 }
 
-installed() { brew list --versions "$formula" 2>/dev/null | awk '{ print $NF }' | head -n 1; }
+# `brew upgrade` can leave the old keg beside the new one, and `brew list --versions` then prints both in no useful
+# order, so the newest is taken. That the linked program is that one is what `starts` asks.
+installed() { brew list --versions "$formula" 2>/dev/null | awk '{ for (i = 2; i <= NF; i++) print $i }' | sort -V | tail -n 1; }
 starts() { # the program prints the version it was asked for
 	local want="$1" out
 	out="$("$formula" --version 2>&1)" || fail "$formula does not start: $out"

@@ -10,23 +10,23 @@ class Podup < Formula
 
   on_macos do
     on_arm do
-      url "https://github.com/Glyndor/podup/releases/download/v7.1.0/podup-darwin-arm64"
-      sha256 "1c8b1e485499a8aa46049255edb5c7973c3afc415efa72edf28f39e63bf27a5c"
+      url "https://github.com/Glyndor/podup/releases/download/v7.1.1/podup-darwin-arm64"
+      sha256 "10d33a294a0d76a7901e4e5c3399ea1358ab489507aeca8ac5066d061c072410"
     end
     on_intel do
-      url "https://github.com/Glyndor/podup/releases/download/v7.1.0/podup-darwin-x86_64"
-      sha256 "b9d634763134682fea50933aea6d204c9074ec6afe9f589968445e7155ecae03"
+      url "https://github.com/Glyndor/podup/releases/download/v7.1.1/podup-darwin-x86_64"
+      sha256 "58be81d00830d0e4b410e5ebb68a28dc00fd6d0ce1a7f635d52a42f5dfdb306e"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/Glyndor/podup/releases/download/v7.1.0/podup-linux-arm64"
-      sha256 "5c8d0b3a1944151cb31578b41ea23a4aaad1ac547db38f140e8595be6bfdb77f"
+      url "https://github.com/Glyndor/podup/releases/download/v7.1.1/podup-linux-arm64"
+      sha256 "a7cdde877c4ef73f80812056e068494c111ccdcc484d5821c010a8ab9c524765"
     end
     on_intel do
-      url "https://github.com/Glyndor/podup/releases/download/v7.1.0/podup-linux-x86_64"
-      sha256 "6751c6a30a684bbb6dd83bcd902fa30579c4e4c757ef05c24e2e491d2aa5b2c9"
+      url "https://github.com/Glyndor/podup/releases/download/v7.1.1/podup-linux-x86_64"
+      sha256 "e10220e7a03cae84f7c2c79a2e6b0cce073d8c6431b1ce3f3bccc171d8b60216"
     end
   end
 

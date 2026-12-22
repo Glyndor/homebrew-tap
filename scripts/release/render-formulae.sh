@@ -305,6 +305,7 @@ verify_attestation() { # $1=repo $2=tag $3=asset $4=expected_sha256
 		--repo "$repo" \
 		--source-ref "refs/tags/$tag" \
 		--signer-workflow "$repo/.github/workflows/release.yml" \
+		--deny-self-hosted-runners \
 		--format json \
 		>"$json_path" 2>"$err_path"; then
 		# Three failure shapes, distinguished from the gh error text

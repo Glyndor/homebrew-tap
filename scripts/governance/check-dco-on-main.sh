@@ -97,8 +97,8 @@ for c in $commits; do
 	# A trailer, not a line: a Signed-off-by in the middle of the body is prose,
 	# and so is one without a name and an address. interpret-trailers reads the
 	# block at the end of the message the way git itself does.
-	if git log -1 --format='%B' "$c" | git interpret-trailers --parse \
-		| grep -qE '^Signed-off-by: .+ <[^<>@ ]+@[^<>@ ]+>$'; then
+	if grep -qE '^Signed-off-by: .+ <[^<>@ ]+@[^<>@ ]+>$' \
+		< <(git log -1 --format='%B' "$c" | git interpret-trailers --parse); then
 		echo "ok   $(git log -1 --format='%h %s' "$c")"
 	else
 		missing="$missing $c"

@@ -146,18 +146,18 @@ manager="${install_command%% *}"
 holds_install_command() { # $1=text
 	local escaped
 	escaped="$(printf '%s' "$install_command" | sed 's/[][\\.^$*+?(){}|]/\\&/g')"
-	printf '%s\n' "$1" | grep -qE "(^|[^A-Za-z0-9_.-])${escaped}([^A-Za-z0-9_.-]|$)"
+	grep -qE "(^|[^A-Za-z0-9_.-])${escaped}([^A-Za-z0-9_.-]|$)" <<<"$1"
 }
 
 if [ -n "$os_field" ]; then
-	if ! printf '%s\n' "$os_field" | grep -qiF "$platform"; then
+	if ! grep -qiF "$platform" <<<"$os_field"; then
 		error "the operating system field does not name $platform, a platform this channel serves"
 	fi
-	if [ -n "$manager" ] && ! printf '%s\n' "$os_field" | grep -qiF "$manager"; then
+	if [ -n "$manager" ] && ! grep -qiF "$manager" <<<"$os_field"; then
 		error "the operating system field does not ask for the $manager version"
 	fi
 	for other in $other_platforms; do
-		if printf '%s\n' "$os_field" | grep -qiwF "$other"; then
+		if grep -qiwF "$other" <<<"$os_field"; then
 			error "the operating system field names $other, which is not the platform this channel installs on"
 		fi
 	done

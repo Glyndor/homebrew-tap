@@ -70,12 +70,15 @@ SECRET = re.compile(r"(?<![\w.-])secrets(?:\.\w|\[)")
 #                   that is what `issues: write` is for.
 #   report          the two jobs that open an issue when the guard of every push did not
 #                   run for a commit that reached `main`. Same reason, same scope.
+#   retry           the job that starts a failed scheduled run again and opens an issue when
+#                   that attempt fails too. It runs only the script of main.
 ALLOWED_WRITES = {
     ("cancel-others.yml", "cancel-others"): frozenset({"actions"}),
     ("freshness.yml", "ruleset"): frozenset({"issues"}),
     ("freshness.yml", "guard-ran"): frozenset({"issues"}),
     ("generated-on-main.yml", "report"): frozenset({"issues"}),
     ("pushes-to-main.yml", "report"): frozenset({"issues"}),
+    ("scheduled-retry.yml", "retry"): frozenset({"actions", "issues"}),
 }
 
 files = sorted(glob.glob(os.path.join(root, "*.yml")) + glob.glob(os.path.join(root, "*.yaml")))

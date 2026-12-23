@@ -83,8 +83,8 @@ formulae-shell-verdict	scripts/artifacts/check-formulae.sh	if [ "$verdict" != "0
 products-odd-name	scripts/artifacts/check-products-consistent.sh	if [ -n "$odd" ]; then	if false; then	tests/artifacts/check-products-consistent.test.sh
 products-not-regular	scripts/artifacts/check-products-consistent.sh	if [ -n "$not_regular" ]; then	if false; then	tests/artifacts/check-products-consistent.test.sh
 products-no-roster	scripts/artifacts/check-products-consistent.sh	[ -n "$declared" ] || {	false || {	tests/artifacts/check-products-consistent.test.sh
-templates-os-field	scripts/governance/check-issue-templates.sh	if ! printf '%s\n' "$os_field" | grep -qiF "$platform"; then	if false; then	tests/governance/check-issue-templates.test.sh
-templates-manager	scripts/governance/check-issue-templates.sh	if [ -n "$manager" ] && ! printf '%s\n' "$os_field" | grep -qiF "$manager"; then	if false; then	tests/governance/check-issue-templates.test.sh
+templates-os-field	scripts/governance/check-issue-templates.sh	if ! grep -qiF "$platform" <<<"$os_field"; then	if false; then	tests/governance/check-issue-templates.test.sh
+templates-manager	scripts/governance/check-issue-templates.sh	if [ -n "$manager" ] && ! grep -qiF "$manager" <<<"$os_field"; then	if false; then	tests/governance/check-issue-templates.test.sh
 templates-install-command	scripts/governance/check-issue-templates.sh	if ! holds_install_command "$version_field"; then	if false; then	tests/governance/check-issue-templates.test.sh
 templates-foreign-method	scripts/governance/check-issue-templates.sh	if grep -qF "$method" "$template"; then	if false; then	tests/governance/check-issue-templates.test.sh
 templates-no-os-field	scripts/governance/check-issue-templates.sh	if [ -z "$os_field" ]; then	if false; then	tests/governance/check-issue-templates.test.sh

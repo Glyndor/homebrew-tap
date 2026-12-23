@@ -140,6 +140,17 @@ jobs:
       max-age-days: 2
       count-any-conclusion: true
 
+  # More than one pass a day, so a day without a successful run is a stopped schedule; in hours, because
+  # a limit in days tolerates dozens of missed runs of a schedule that fires more than once a day.
+  freshness-retry:
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/reusable-schedule-freshness.yml
+    with:
+      workflow: scheduled-retry.yml
+      max-age-hours: 24
+
   # HOW THE LIMIT OF A DAILY OR WEEKLY CRON IS CHOSEN
   #
   # Two periods plus one day: three days for a daily cron, fifteen for a

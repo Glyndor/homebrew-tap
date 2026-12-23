@@ -303,6 +303,9 @@ catch, because a count per file cannot tell one guard from another.
 | `pushes-to-main.yml` | a commit reached `main` that no pull request judged and that is not only what the updater app writes, or the commit `main` had was never judged by this guard; a failed run opens an issue |
 | `published-bytes.yml` | the bytes behind a published formula do not match the digest that the formula declares |
 | `install-from-the-tap.yml` | a formula cannot be installed from the published tap, or cannot be upgraded from the version before it |
+| `scheduled-retry.yml` | starts a failed scheduled run again once and opens an issue when the second attempt fails too; a publication is not started again, and its first failure opens the issue |
+
+A new scheduled workflow is added to the lists in `scheduled-retry.yml` (its name and its file) as well as to the freshness watchers.
 
 Every reusable lives in `.github/workflows/reusable-*.yml` as a copy kept identical in logic to the
 copies in the sibling channels (`scripts/monitoring/check-reusable-drift.sh` compares

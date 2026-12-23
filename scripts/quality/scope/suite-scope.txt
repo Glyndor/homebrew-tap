@@ -717,6 +717,10 @@ tests/monitoring/report-failure.test.sh
 	scripts/monitoring/report-failure.sh
 	tests/monitoring/report-failure.test.sh
 
+tests/monitoring/retry-scheduled.test.sh
+	scripts/monitoring/retry-scheduled.sh
+	tests/monitoring/**
+
 # The install of a formula from the tap and the search of the formula before it read the history of the
 # formulae and the workflow that runs them; the workflow, which runs them on a push, is read by the policy suite.
 
@@ -733,6 +737,9 @@ tests/monitoring/install-from-the-tap.test.sh
 tests/ci/policy/workflows/repo/install-covers-the-tap.test.sh
 	.github/workflows/install-from-the-tap.yml
 	Formula/**
+
+tests/ci/policy/workflows/repo/scheduled-retry-gate.test.sh
+	.github/workflows/scheduled-retry.yml
 
 # The reusable drift gate compares the seven reusables this repository
 # carries, so every one of them is an input of its verdict.

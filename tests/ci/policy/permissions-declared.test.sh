@@ -75,6 +75,7 @@ SECRET = re.compile(r"(?<![\w.-])secrets(?:\.\w|\[)")
 ALLOWED_WRITES = {
     ("cancel-others.yml", "cancel-others"): frozenset({"actions"}),
     ("freshness.yml", "ruleset"): frozenset({"issues"}),
+    ("judge-merged.yml", "judge"): frozenset({"checks"}),
     ("freshness.yml", "guard-ran"): frozenset({"issues"}),
     ("generated-on-main.yml", "report"): frozenset({"issues"}),
     ("pushes-to-main.yml", "report"): frozenset({"issues"}),

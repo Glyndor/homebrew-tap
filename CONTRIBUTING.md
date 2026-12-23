@@ -304,6 +304,7 @@ catch, because a count per file cannot tell one guard from another.
 | `published-bytes.yml` | the bytes behind a published formula do not match the digest that the formula declares |
 | `install-from-the-tap.yml` | a formula cannot be installed from the published tap, or cannot be upgraded from the version before it |
 | `scheduled-retry.yml` | starts a failed scheduled run again once and opens an issue when the second attempt fails too; a publication is not started again, and its first failure opens the issue |
+| `judge-merged.yml` | started by the merge job for the commit it merged; judges that commit from the commit `main` had and writes the verdict under the guard's name |
 
 A new scheduled workflow is added to the lists in `scheduled-retry.yml` (its name and its file) as well as to the freshness watchers.
 

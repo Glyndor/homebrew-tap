@@ -1,0 +1,136 @@
+name: Judge a merged commit
+
+# A merge made with a job token starts no push run, so the guard of main does not see it. The merge
+# job names the commit; it is judged here, from the commit main had, and the verdict is written on it
+# under the guard's name, marked "judged". No step or job here has an `if:`. A run that ends before
+# the verdict leaves the commit without one: the merge job asks again and says so.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The commit of main, merged by a workflow token, to judge.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: judge-merged-${{ inputs.commit }}
+  cancel-in-progress: false
+
+jobs:
+  judge:
+    name: judge a commit merged by a workflow token
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      pull-requests: read # the pull request behind the named commit
+      checks: write # the verdict on the merged commit
+    steps:
+      - name: Read the commit to judge
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::this judges from main alone"; exit 1; }
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the commit to judge is not a full hash"; exit 1; }
+          on_main="$(gh api "repos/${REPO}/compare/${COMMIT}...main?per_page=1" --jq .status)"
+          case "$on_main" in identical | ahead) ;; *) echo "::error::$COMMIT is not on main"; exit 1 ;; esac
+          before="$(gh api "repos/${REPO}/commits/${COMMIT}" --jq 'if (.parents | length) == 1 then .parents[0].sha else empty end')"
+          [[ "$before" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::$COMMIT does not have one parent"; exit 1; }
+          # Only the merge of a Dependabot pull request that a token of this repository made is judged
+          # here: a verdict written on any other commit would stand beside the one it already has.
+          DEPENDABOT='def dependabot: . == "app/dependabot" or . == "dependabot[bot]";'
+          number="$(gh api "repos/${REPO}/commits/${COMMIT}/pulls?per_page=100" --jq "$DEPENDABOT [.[] | select(.merge_commit_sha == \"$COMMIT\" and .base.ref == \"main\" and (.user.login | dependabot)) | .number][0] // empty")"
+          [ -n "$number" ] || { echo "::error::$COMMIT is not the merge of a Dependabot pull request, which is all this job judges"; exit 1; }
+          [ "$(gh api "repos/${REPO}/pulls/${number}" --jq .merged_by.login)" = "github-actions[bot]" ] || { echo "::error::#$number was not merged by a token of this repository"; exit 1; }
+          echo "before=$before" >> "$GITHUB_OUTPUT"
+
+      - name: Ask GitHub whether the guard passed on the commit main had
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BEFORE: ${{ steps.commit.outputs.before }}
+          GUARD_JOB: every commit pushed to main is a pull request or only what the updater writes
+          ATTEMPTS: "60"
+          PAUSE: "15"
+          # Empty, or the full hash of the one commit checked by hand. A literal, never an expression.
+          VERIFIED_FROM: "b076074546b3887b8bf1ad96e7c7da781808dfdd"
+        run: |
+          set -euo pipefail
+          [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]] && [[ ! "$BEFORE" =~ ^0+$ ]] || { echo "::error::the commit main had is '$BEFORE', so there is no commit to trust"; exit 1; }
+          [[ "$ATTEMPTS" =~ ^[1-9][0-9]*$ && "$PAUSE" =~ ^[0-9]+$ ]] || { echo "::error::ATTEMPTS and PAUSE must be whole numbers"; exit 1; }
+          if [ -n "$VERIFIED_FROM" ]; then
+            [[ "$VERIFIED_FROM" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::VERIFIED_FROM is '$VERIFIED_FROM', not a commit hash"; exit 1; }
+            if [ "$VERIFIED_FROM" = "$BEFORE" ]; then
+              echo "The commit main had ($BEFORE) is the one VERIFIED_FROM records as checked by hand, so the guard is not asked about it."
+              exit 0
+            fi
+            # Any other commit main had is judged below. The record still has to be one that came before it: a hash that is
+            # not on main, one written wrong and one that arrives with this push are not.
+            relation="$(gh api "repos/${REPO}/compare/${VERIFIED_FROM}...${BEFORE}?per_page=1" --jq '.status')" || relation=""
+            [ "$relation" = ahead ] || { echo "::error::VERIFIED_FROM ($VERIFIED_FROM) is not a commit that came before the one main had ($BEFORE): it is not on main, it is written wrong, or that cannot be read"; exit 1; }
+          fi
+          # The root of the chain: a commit that has no workflow of the guard in it was never pushed under one.
+          if probe="$(gh api "repos/${REPO}/contents/.github/workflows/pushes-to-main.yml?ref=${BEFORE}" --jq '.type' 2>&1)"; then
+            :
+          else
+            case "$probe" in
+              *"HTTP 404"*) echo "The commit main had has no guard in it: it came through a pull request, before the guard."; exit 0 ;;
+              *) echo "::error::whether the commit main had holds the workflow of the guard cannot be read"; exit 1 ;;
+            esac
+          fi
+          enc="$(jq -rn --arg n "$GUARD_JOB" '$n | @uri')"
+          for attempt in $(seq 1 "$ATTEMPTS"); do
+            runs="$(gh api "repos/${REPO}/commits/${BEFORE}/check-runs?check_name=${enc}&filter=all&per_page=100")" || runs=""
+            verdict="$(printf '%s' "$runs" | jq -r '
+              if (.check_runs | type) == "array" and (.total_count | type) == "number" and (.check_runs | length) == .total_count
+              then [.check_runs[] | select(.app.id == 15368)] as $r
+                | if ($r | length) == 0 then "none"
+                  elif any($r[]; .status != "completed") then "running"
+                  elif all($r[]; .conclusion == "success") then "passed"
+                  else "failed" end
+              else empty end' 2>/dev/null)" || verdict=""
+            case "$verdict" in
+              passed) echo "The guard passed on the commit main had."; exit 0 ;;
+              running) echo "attempt $attempt/$ATTEMPTS: the guard is still running on the commit main had"; sleep "$PAUSE" ;;
+              none) echo "::error::no run of the guard, from GitHub Actions, is on the commit main had ($BEFORE): it was pushed with [skip ci], or its workflow was disabled, so it was judged by nobody and its scripts are not run here"; exit 1 ;;
+              failed) echo "::error::the guard did not pass on the commit main had ($BEFORE), so its scripts are not run here"; exit 1 ;;
+              *) echo "::error::the runs of the guard on the commit main had cannot be read whole"; exit 1 ;;
+            esac
+          done
+          echo "::error::the guard was still running on the commit main had after $ATTEMPTS attempts"
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.commit.outputs.before }}
+          persist-credentials: false
+
+      - name: Judge the merged commit from the commit main had, and write the verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BEFORE: ${{ steps.commit.outputs.before }}
+          AFTER: ${{ inputs.commit }}
+          # Not the actor of this run: who merged, which the first step has read. Never the updater.
+          PUSHER: github-actions[bot]
+          GUARD_JOB: every commit pushed to main is a pull request or only what the updater writes
+        run: |
+          set -euo pipefail
+          verdict=success
+          bash ./scripts/monitoring/check-push-to-main.sh || verdict=failure
+          enc="$(jq -rn --arg n "$GUARD_JOB" '$n | @uri')"
+          ids="$(gh api "repos/${REPO}/commits/${AFTER}/check-runs?check_name=${enc}&filter=all&per_page=100" \
+            --jq '.check_runs[] | select(.app.id == 15368 and .external_id == "unjudged") | .id')"
+          if [ -n "$ids" ]; then
+            for id in $ids; do gh api -X PATCH "repos/${REPO}/check-runs/$id" -f status=completed -f conclusion="$verdict" -f external_id=judged >/dev/null; done
+          else
+            gh api -X POST "repos/${REPO}/check-runs" -f name="$GUARD_JOB" -f head_sha="$AFTER" -f status=completed -f conclusion="$verdict" -f external_id=judged >/dev/null
+          fi
+          [ "$verdict" = success ]

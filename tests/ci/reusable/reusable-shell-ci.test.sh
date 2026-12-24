@@ -244,7 +244,7 @@ package_repo() {
 	if [ "${1:-}" = real ]; then
 		cp "$HERE/scripts/quality/scope/suite-scope.txt" "$R/scripts/quality/scope/"
 		if [ -d "$HERE/scripts/quality/scope/suite-scope.d" ]; then
-			cp -r "$HERE/scripts/quality/scope/suite-scope.d" "$R/scripts/quality/scope/"
+			cp -R "$HERE/scripts/quality/scope/suite-scope.d" "$R/scripts/quality/scope/"
 		fi
 		cp "$HERE/scripts/quality/scope/suite-dependencies.txt" "$R/scripts/quality/scope/"
 	fi

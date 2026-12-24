@@ -207,6 +207,17 @@ repo unmapped 'sed -i "\|^'"$EDITOR"' |d" '"$DEPS"; echo more >> "$R/docs.md"; m
 ask
 refused "a selected suite the policy does not cover" "suite dependencies not established"
 
+# --- an entry that lives in a fragment of the map is read like one in the main map
+
+# shellcheck disable=SC2016 # the fixture is a script: it expands when the repository is built
+repo fragment-entry 'mkdir -p scripts/quality/scope/suite-scope.d
+printf "%s\n\t**\n%s\n\tother.txt\n" "$EDITOR" "$OTHER" > scripts/quality/scope/suite-scope.txt
+printf "%s\n\tarchive.txt\n" "$BUILD" > scripts/quality/scope/suite-scope.d/build.txt'
+echo more >> "$R/archive.txt"; merge
+ask
+check "a change that selects a suite whose entry is in a fragment installs what that suite needs: exit status" "0" "$rc"
+check "and the install is the narrow one" "packages=reprepro" "$out"
+
 echo "$pass passed, $fail failed"
 printf 'DONE %s %d %d\n' "${BASH_SOURCE[0]##*/}" "$pass" "$fail"
 [ "$fail" -eq 0 ]

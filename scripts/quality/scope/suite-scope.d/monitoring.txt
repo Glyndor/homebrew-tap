@@ -1,0 +1,109 @@
+# Continues scripts/quality/scope/suite-scope.txt: read after it, see its header.
+
+# --- the monitoring gates ---------------------------------------------------
+#
+# The ruleset watcher reads the rules from GitHub, not the tree; its script and the copy
+# it compares with are the inputs.
+
+tests/monitoring/check-main-ruleset.test.sh
+	scripts/monitoring/check-main-ruleset.sh
+	scripts/monitoring/main-ruleset.expected.json
+	tests/monitoring/check-main-ruleset.test.sh
+
+# The guard of what reaches main and the report of a failure that no pull request could block read
+# GitHub, not the tree: their scripts and the list of what the updater app writes are the inputs.
+
+tests/monitoring/check-push-to-main.test.sh
+	scripts/monitoring/check-push-to-main.sh
+	scripts/monitoring/generated-paths.txt
+	scripts/monitoring/bypass-actors.txt
+	scripts/monitoring/main-ruleset.expected.json
+	tests/monitoring/check-push-to-main.test.sh
+
+tests/monitoring/report-failure.test.sh
+	scripts/monitoring/report-failure.sh
+	tests/monitoring/report-failure.test.sh
+
+tests/monitoring/retry-scheduled.test.sh
+	scripts/monitoring/retry-scheduled.sh
+	tests/monitoring/**
+
+# The install of a formula from the tap and the search of the formula before it read the history of the
+# formulae and the workflow that runs them; the workflow, which runs them on a push, is read by the policy suite.
+
+tests/monitoring/previous-formula.test.sh
+	scripts/monitoring/previous-formula.sh
+
+tests/monitoring/check-published-formulae.test.sh
+	scripts/monitoring/check-published-formulae.sh
+
+tests/monitoring/install-from-the-tap.test.sh
+	scripts/monitoring/install-from-the-tap.sh
+	scripts/monitoring/previous-formula.sh
+
+# The reusable drift gate compares the seven reusables this repository
+# carries, so every one of them is an input of its verdict.
+
+tests/monitoring/check-reusable-drift.test.sh
+	scripts/monitoring/check-reusable-drift.sh
+	.github/workflows/reusable-*.yml
+
+# The channel drift gate compares the files listed in the shared-path list
+# with the sibling channel, so the list and everything it names are inputs of
+# its verdict.
+
+tests/monitoring/common-switch-forms.test.sh
+	scripts/monitoring/common-switch-forms.sh
+	scripts/monitoring/differing-switch-forms.txt
+	scripts/quality/lint/switch-rule-forms.json
+	tests/monitoring/common-switch-forms.test.sh
+
+tests/monitoring/check-channel-drift.test.sh
+	scripts/monitoring/check-channel-drift.sh
+	scripts/monitoring/common-switch-forms.sh
+	scripts/monitoring/channel-shared-paths.txt
+	scripts/quality/**
+	tests/ci/**
+	tests/fixtures/**
+	tests/monitoring/**
+	tests/quality/**
+
+# The render drift gate compares the units the two renderers share, so the
+# renderer is an input of its verdict.
+
+tests/monitoring/check-render-drift.test.sh
+	scripts/monitoring/check-render-drift.sh
+	scripts/release/render-formulae.sh
+	tests/fixtures/monitoring/**
+
+tests/monitoring/check-render-drift/check-render-drift-drift.test.sh
+	scripts/monitoring/check-render-drift.sh
+	scripts/release/render-formulae.sh
+	tests/fixtures/monitoring/**
+
+tests/monitoring/check-render-drift/check-render-drift-missing.test.sh
+	scripts/monitoring/check-render-drift.sh
+	scripts/release/render-formulae.sh
+	tests/fixtures/monitoring/**
+
+tests/monitoring/check-render-drift/check-render-drift-network.test.sh
+	scripts/monitoring/check-render-drift.sh
+	scripts/release/render-formulae.sh
+	tests/fixtures/monitoring/**
+
+tests/monitoring/check-render-drift/check-render-drift-digest-case.test.sh
+	scripts/monitoring/check-render-drift.sh
+	scripts/release/render-formulae.sh
+	tests/fixtures/monitoring/**
+
+tests/monitoring/check-render-drift/check-render-drift-version.test.sh
+	scripts/monitoring/check-render-drift.sh
+	scripts/release/render-formulae.sh
+	tests/fixtures/monitoring/**
+
+# The tool-version watcher reads the pins from the two reusables that carry
+# them, and every workflow for a caller that would override them.
+
+tests/monitoring/check-tool-versions.test.sh
+	scripts/monitoring/check-tool-versions.sh
+	.github/workflows/**

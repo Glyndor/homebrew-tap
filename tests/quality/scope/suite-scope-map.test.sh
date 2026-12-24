@@ -58,20 +58,30 @@ suites = [l.strip()[2:] for l in block.splitlines() if l.strip().startswith("./t
 alone = re.findall(r"check-suite-completeness\.test\.sh((?:[ \t]+\./tests/[A-Za-z0-9_./-]+\.test\.sh)+)", wf)
 for chunk in alone:
     suites += [token[2:] for token in chunk.split() if token[2:] not in suites]
-scope, current = {}, None
-for raw in open(os.path.join(root, "scripts/quality/scope/suite-scope.txt")):
-    line = raw.rstrip()
-    if not line.strip() or line.lstrip().startswith("#"):
-        continue
-    if not line[:1].isspace():
-        current = line.strip()
-        if current in scope:
-            print("listed twice: " + current)
-        scope.setdefault(current, [])
-    elif current is None:
-        print("pattern before any suite: " + line.strip())
-    else:
-        scope[current].append(line.strip())
+# The main map, then each fragment of its folder in byte order of the name. Each file is read on
+# its own, as the resolver reads it: a suite listed in two of them is listed twice.
+scope = {}
+files = [os.path.join(root, "scripts/quality/scope/suite-scope.txt")]
+folder = os.path.join(root, "scripts/quality/scope/suite-scope.d")
+names = sorted((n for n in (os.listdir(folder) if os.path.isdir(folder) else [])
+                 if n.endswith(".txt") and os.path.isfile(os.path.join(folder, n))
+                 and not os.path.islink(os.path.join(folder, n))), key=os.fsencode)
+files += [os.path.join(folder, n) for n in names]
+for path in files:
+    current = None
+    for raw in open(path):
+        line = raw.rstrip()
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line[:1].isspace():
+            current = line.strip()
+            if current in scope:
+                print("listed twice: " + current)
+            scope.setdefault(current, [])
+        elif current is None:
+            print("pattern before any suite: " + line.strip())
+        else:
+            scope[current].append(line.strip())
 # A directory a tool reads when it exists and the repository does not have yet.
 PENDING = (".github/actions",)
 
@@ -141,6 +151,13 @@ check "an entry with no pattern is reported" "no pattern: tests/a/one.test.sh" "
 
 D="$(tree twice)"; printf '\ntests/a/one.test.sh\n\tscripts/a/**\n' >> "$D/scripts/quality/scope/suite-scope.txt"
 check "a suite listed twice is reported" "listed twice: tests/a/one.test.sh" "$(problems "$D")"
+
+# A dot-prefixed fragment is read by the lint as the resolver reads it: its entry is checked too.
+D="$(tree hidden)"; mkdir -p "$D/scripts/quality/scope/suite-scope.d"
+printf 'tests/ci/suites/check-suite-completeness.test.sh\n\ttests/ci/**\n' > "$D/scripts/quality/scope/suite-scope.txt"
+printf 'tests/a/one.test.sh\n\tscripts/a/**\n' > "$D/scripts/quality/scope/suite-scope.d/.hidden.txt"
+printf 'tests/a/two.test.sh\n\tscripts/gone/**\n' > "$D/scripts/quality/scope/suite-scope.d/.gone.txt"
+check "an entry in a dot-prefixed fragment that cites a gone path is reported" 	"cites a path that does not exist: scripts/gone/** (tests/a/two.test.sh)" "$(problems "$D")"
 
 D="$(tree alone)"; printf '  m:\n    steps:\n      - run: ./tests/ci/suites/check-suite-completeness.test.sh ./tests/a/five.test.sh\n' >> "$D/.github/workflows/tests.yml"
 : > "$D/tests/a/five.test.sh"

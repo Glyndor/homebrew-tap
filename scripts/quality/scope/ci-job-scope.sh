@@ -25,6 +25,8 @@ import sys
 # narrow its own scope gets the full set instead, because the base copy is
 # what decides. This is the rule for a gate script.
 MAP = "scripts/quality/scope/suite-scope.txt"
+# The map continues in this folder: each .txt file of it is read after MAP, in byte order of its name.
+FRAGMENTS = "scripts/quality/scope/suite-scope.d"
 
 # The map, this script, the runner, the workflows and the actions are an input of every suite, by rule
 # rather than by an entry per suite: a change to any of the three changes
@@ -34,6 +36,7 @@ MAP = "scripts/quality/scope/suite-scope.txt"
 GLOBAL_INPUTS = (
     "scripts/quality/scope/ci-job-scope.sh",
     MAP,
+    FRAGMENTS + "/**",
     "tests/ci/suites/check-suite-completeness.test.sh",
     # What a workflow or an action runs decides what a suite sees, so a change to
     # either runs everything.
@@ -153,6 +156,65 @@ def parse_map(text):
     return scope
 
 
+def map_texts(commit):
+    """The texts of the map as `commit` holds them: MAP, then each fragment of FRAGMENTS, as bytes.
+
+    The commit is read with git, never the checkout. None when any part cannot be read or is not the
+    shape the rule allows: a folder that is not a tree, an entry that is not a regular .txt file, a
+    fragment that cannot be read. A commit without the folder has the main map only."""
+    try:
+        folder = git("ls-tree", "-z", commit, "--", FRAGMENTS)
+        texts = [git("show", commit + ":" + MAP)]
+        if not folder:
+            return texts
+        fields = folder.rstrip(b"\0").split(b"\0")
+        if len(fields) != 1 or not fields[0].endswith(b"\t" + FRAGMENTS.encode()):
+            return None
+        if fields[0].split()[1] != b"tree":
+            return None
+        entries = []
+        for record in git("ls-tree", "-z", commit + ":" + FRAGMENTS).rstrip(b"\0").split(b"\0"):
+            meta, _, name = record.partition(b"\t")
+            mode, kind, sha = meta.split()
+            if kind != b"blob" or mode not in {b"100644", b"100755"} or not name.endswith(b".txt") \
+                    or b"/" in name or name == b".txt":
+                return None
+            entries.append((name, sha))
+        for _, sha in sorted(entries):
+            texts.append(git("cat-file", "blob", sha.decode()))
+        return texts
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return None
+
+
+def load_scope(commit):
+    """The map of `commit` as one dict, or None: the same answer as a map that cannot be read.
+
+    Each file is parsed on its own, so a fragment's first pattern cannot join the last suite of
+    the file before it. A suite listed in two files is refused, as a suite listed twice in one is.
+    A file that is not UTF-8, or holds a NUL byte, is refused too: a replaced character would make
+    a pattern match nothing, and the suite it guards would be skipped."""
+    texts = map_texts(commit)
+    if texts is None:
+        return None
+    scope = {}
+    for body in texts:
+        try:
+            text = body.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+        if "\0" in text:
+            return None
+        part = parse_map(text)
+        if part is None:
+            return None
+        for suite, patterns in part.items():
+            if suite in scope:
+                return None
+            scope[suite] = patterns
+    return scope
+
+
 def _match(pattern_parts, path_parts):
     if not pattern_parts:
         return not path_parts
@@ -188,12 +250,8 @@ def suites(candidates):
     paths = changed_paths()
     if paths is None:
         return list(candidates)
-    try:
-        body = git("show", "HEAD^1:" + MAP)
-    except (OSError, subprocess.CalledProcessError):
-        # No map in the base commit: the scope cannot be established.
-        return list(candidates)
-    scope = parse_map(body.decode("utf-8", "replace"))
+    # No map in the base commit, or a part of it that cannot be read: the scope cannot be established.
+    scope = load_scope("HEAD^1")
     if scope is None:
         return list(candidates)
     keep = []
@@ -228,11 +286,7 @@ def suite_needed(candidate):
         return True
     if paths is None:
         return True
-    try:
-        body = git("show", base + ":" + MAP)
-    except (OSError, subprocess.CalledProcessError):
-        return True
-    scope = parse_map(body.decode("utf-8", "replace"))
+    scope = load_scope(base)
     if scope is None:
         return True
     name = normalise(candidate)
@@ -338,7 +392,9 @@ def packages():
     if (open(runner, "rb").read() != git("show", "HEAD^1:" + runner)
             or depmap in paths):
         raise ValueError("runner or dependency policy changed")
-    scope = parse_map(git("show", "HEAD^1:" + MAP).decode("utf-8"))
+    # A missing main map fails with git's own message, as it always has; the loader reads the rest.
+    git("show", "HEAD^1:" + MAP)
+    scope = load_scope("HEAD^1")
     if scope is None:
         raise ValueError("unusable suite map")
     # Exercise the same BASE resolver in its suites mode as the runner does.

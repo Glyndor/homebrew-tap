@@ -239,7 +239,7 @@ A suite that cannot run on a pull request goes in `scripts/quality/coverage/suit
 with its reason. That list is read from the base commit too, so an entry takes
 effect from the pull request after the one that adds it.
 
-**A new suite needs an entry in `scripts/quality/scope/suite-scope.txt`.**
+**A new suite needs an entry in `scripts/quality/scope/suite-scope.txt`, or in a `.txt` file of `scripts/quality/scope/suite-scope.d/`; a suite listed in two of them is refused.**
 On a pull request the runner skips the suites whose paths the change does not
 touch, so a suite with no entry would run every time and
 `tests/quality/scope/ci-job-scope-suites.test.sh` fails until it has one. List every

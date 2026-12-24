@@ -345,3 +345,9 @@ cancel-only-a-commit-that-failed	scripts/ci/cancel/others.sh	if not any(str(run.
 cancel-only-the-listed-workflows	scripts/ci/cancel/others.sh	if key not in cancellable:	if False:	tests/ci/cancel/others.test.sh
 cancel-never-an-analysis	scripts/ci/cancel/others.sh	if any(pattern in key for pattern in never):	if False and any(pattern in key for pattern in never):	tests/ci/cancel/others.test.sh
 cancel-never-its-own-run	scripts/ci/cancel/others.sh	if own and identifier == own:	if False and own and identifier == own:	tests/ci/cancel/others.test.sh
+scope-fragments-ignored	scripts/quality/scope/ci-job-scope.sh	        for _, sha in sorted(entries):	        for _, sha in sorted(entries)[:0]:	tests/quality/scope/ci-job-scope-suites.test.sh
+scope-fragments-global	scripts/quality/scope/ci-job-scope.sh	    FRAGMENTS + "/**",	    FRAGMENTS + "/none/**",	tests/quality/scope/ci-job-scope-suites.test.sh
+scope-duplicate-across-files	scripts/quality/scope/ci-job-scope.sh	            if suite in scope:	            if False:	tests/quality/scope/ci-job-scope-suites.test.sh
+scope-no-folder-read	scripts/quality/scope/ci-job-scope.sh	        if not folder:	        if False:	tests/quality/scope/ci-job-scope-suites.test.sh
+scope-fragment-strict-utf8	scripts/quality/scope/ci-job-scope.sh	            text = body.decode("utf-8")	            text = body.decode("utf-8", "replace")	tests/quality/scope/ci-job-scope-suites.test.sh
+scope-fragment-nul	scripts/quality/scope/ci-job-scope.sh	        if "\0" in text:	        if False:	tests/quality/scope/ci-job-scope-suites.test.sh

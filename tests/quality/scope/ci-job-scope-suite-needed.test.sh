@@ -200,6 +200,27 @@ repo push-narrow; echo more >> "$R/scripts/a/x.sh"
 printf 'tests/a/one.test.sh\n\tnothing/**\n' > "$R/scripts/quality/scope/suite-scope.txt"; push
 check "a push is judged by the map of the commit it replaced" "true" "$(pushed)"
 
+# The map continues in suite-scope.d/: a fragment's entry decides the same way as the main map's, and a
+# pull request that only adds a fragment needs every suite. The base holds the fragment.
+FRAG=scripts/quality/scope/suite-scope.d
+base_write() { # <path> <content>: one file of the base, then the pull request branches from it again
+	git -C "$R" checkout -q main
+	mkdir -p "$(dirname "$R/$1")"; printf '%s' "$2" > "$R/$1"
+	git -C "$R" add -A; git -C "$R" commit -qm "base $1"
+	BASE="$(git -C "$R" rev-parse HEAD)"
+	git -C "$R" branch -D pr -q; git -C "$R" checkout -q -b pr
+}
+FRAG_A=$'tests/a/one.test.sh\n\tscripts/a/**\n\ttests/a/**\n'
+repo frag-inside; base_map $'tests/b/two.test.sh\n\tscripts/b/**\n'; base_write "$FRAG/a.txt" "$FRAG_A"
+echo more >> "$R/scripts/a/x.sh"; merge
+check "a change under the entry of a fragment needs its suite" "true" "$(pr)"
+repo frag-outside; base_map $'tests/b/two.test.sh\n\tscripts/b/**\n'; base_write "$FRAG/a.txt" "$FRAG_A"
+echo more >> "$R/README.md"; merge
+check "a change no fragment's pattern covers does not need the suite" "false" "$(pr)"
+repo frag-added; base_map $'tests/b/two.test.sh\n\tscripts/b/**\n'
+mkdir -p "$R/$FRAG"; printf '%s' "$FRAG_A" > "$R/$FRAG/a.txt"; merge
+check "a pull request that only adds a fragment needs its suite" "true" "$(pr)"
+
 echo
 echo "$pass passed, $fail failed"
 printf 'DONE %s %d %d\n' "${BASH_SOURCE[0]##*/}" "$pass" "$fail"

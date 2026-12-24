@@ -45,7 +45,7 @@ expect_eq() { # $1 actual $2 expected $3 desc
 }
 
 expect_contains() { # $1 haystack $2 needle $3 desc
-	if printf '%s\n' "$1" | grep -qF -- "$2"; then
+	if grep -qF -- "$2" <<<"$1"; then
 		record_pass "$3"
 	else
 		record_fail "$3" " (no match for: $2)"
@@ -53,7 +53,7 @@ expect_contains() { # $1 haystack $2 needle $3 desc
 }
 
 expect_not_contains() { # $1 haystack $2 needle $3 desc
-	if ! printf '%s\n' "$1" | grep -qF -- "$2"; then
+	if ! grep -qF -- "$2" <<<"$1"; then
 		record_pass "$3"
 	else
 		record_fail "$3" " (unexpectedly contained: $2)"

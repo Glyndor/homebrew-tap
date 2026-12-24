@@ -555,7 +555,7 @@ jobs:
         id: app
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ vars.UPDATER_APP_ID }}
+          client-id: ${{ vars.UPDATER_CLIENT_ID }}
           private-key: ${{ secrets.UPDATER_APP_PRIVATE_KEY }}
           # The token is asked for with the one permission the commit needs.
           # Without this it carries whatever the installation grants, and

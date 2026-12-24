@@ -313,6 +313,9 @@ audit-gate-ran-without-answer	.github/workflows/audit.yml	true:success | :succes
 audit-gate-fallthrough	.github/workflows/audit.yml	echo "::error::the scope job said run_audit='$RUN_AUDIT' and the audit ended $AUDIT"	exit 0	tests/ci/policy/workflows/repo/audit-gate.test.sh
 audit-runs-unless-false	.github/workflows/audit.yml	needs.scope.outputs.run_audit != 'false' }}	needs.scope.outputs.run_audit == 'true' }}	tests/ci/policy/workflows/repo/audit-gate.test.sh,tests/ci/policy/workflows/repo/audit-scope.test.sh
 update-commits-only-from-main	.github/workflows/update.yml	[ "$REF" = refs/heads/main ] ||	true ||	tests/publication/update/update-key-isolation.test.sh
+update-token-app-id	.github/workflows/update.yml	client-id: ${{ vars.UPDATER_CLIENT_ID }}	app-id: ${{ vars.UPDATER_CLIENT_ID }}	tests/publication/update/update-workflow.test.sh
+update-token-client-id-secret	.github/workflows/update.yml	client-id: ${{ vars.UPDATER_CLIENT_ID }}	client-id: ${{ secrets.UPDATER_CLIENT_ID }}	tests/publication/update/update-workflow.test.sh
+update-token-client-id-literal	.github/workflows/update.yml	client-id: ${{ vars.UPDATER_CLIENT_ID }}	client-id: Iv23liExampleClientId	tests/publication/update/update-workflow.test.sh
 channel-forms-in-part	scripts/monitoring/check-channel-drift.sh	if [ "$path" = "$FORMS_PATH" ]; then	if false; then	tests/monitoring/check-channel-drift.test.sh
 forms-common-usage	scripts/monitoring/common-switch-forms.sh	[ "$#" -eq 5 ] || {	true || {	tests/monitoring/common-switch-forms.test.sh
 forms-common-refusal-ends	scripts/monitoring/common-switch-forms.sh	    sys.exit(1)	    return None	tests/monitoring/common-switch-forms.test.sh

@@ -72,8 +72,11 @@ SECRET = re.compile(r"(?<![\w.-])secrets(?:\.\w|\[)")
 #                   run for a commit that reached `main`. Same reason, same scope.
 #   retry           the job that starts a failed scheduled run again and opens an issue when
 #                   that attempt fails too. It runs only the script of main.
+#   merge           the job that merges a green Dependabot patch or minor. It writes what its
+#                   name says from main and runs nothing of the change it reads.
 ALLOWED_WRITES = {
     ("cancel-others.yml", "cancel-others"): frozenset({"actions"}),
+    ("dependabot-merge.yml", "merge"): frozenset({"contents", "issues", "checks", "actions"}),
     ("freshness.yml", "ruleset"): frozenset({"issues"}),
     ("judge-merged.yml", "judge"): frozenset({"checks"}),
     ("freshness.yml", "guard-ran"): frozenset({"issues"}),

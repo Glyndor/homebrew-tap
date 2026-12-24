@@ -17,17 +17,16 @@ updates:
   # Dependabot stopped again between the v1.10.1 → v1.12.0 and v1.12.0 →
   # v1.13.0 bumps. No change to the rules below; the next silence needs the
   # same touch.
-  # nosemgrep: dependabot-missing-cooldown -- deliberately no cooldown. The rule
-  # assumes an open package ecosystem and a moving tag; here every action is
-  # SHA-pinned and GitHub- or Glyndor-owned, no automation auto-merges anything
-  # (measured across the org: no workflow arms auto-merge or even references
-  # Dependabot), and every bump is reviewed before it lands. Holding a
-  # security bump back for a week costs more than it buys. Removed on purpose in
-  # Glyndor/apt#67 -- do not "fix" this by adding a cooldown block.
+  # A version update is proposed once it has been public for seven days: patches and minors merge
+  # by themselves when their checks are green, so a yanked or bad release gets a week to be noticed.
+  # Dependabot does not delay a security update; the job that merges waits seven days for it too,
+  # counted from the day it first sees it.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     labels: ["type:deps", "type:ci", "area:ci"]
     open-pull-requests-limit: 10
     # Every action reference in this repository is pinned by SHA. Without
@@ -80,6 +79,8 @@ updates:
     directory: "/scripts/release"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     labels: ["type:deps", "type:security", "area:renderer"]
     open-pull-requests-limit: 5
     groups:

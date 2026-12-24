@@ -179,6 +179,8 @@ jobs:
         ./tests/ci/policy/workflows/repo/push-guard-trusts-the-commit-it-had.test.sh
         ./tests/mutation/run-mutations.test.sh
         ./tests/mutation/catalog-reaches-every-script.test.sh
+        ./tests/ci/dependabot/first-seen.test.sh
+        ./tests/ci/dependabot/merge.test.sh
         ./tests/ci/docs/documented-test-command.test.sh
         ./tests/ci/docs/documented-claims.test.sh
         ./tests/ci/docs/documented-shellcheck-scope.test.sh

@@ -35,6 +35,53 @@ check "the app token is asked for with contents: write" "1" \
 check "and with no other permission" "1" \
 	"$(printf '%s\n' "$mint" | grep -c '^ *permission-[a-z-]*:')"
 
+# --- the app is named by its client id ---------------------------------------
+#
+# actions/create-github-app-token deprecated `app-id` in v3.5.0 and prints a
+# warning on every run. The client id is a public identifier held in a variable,
+# so the step names the app with it and nothing else. Each function counts the
+# lines of the mint step that break one rule; the real workflow must count 0
+# for the two refusals and 1 for the form that passes.
+mint_step() { awk '/uses: actions\/create-github-app-token@/,/^$/' "$1"; }
+# shellcheck disable=SC2016 # the ${{ }} is Actions syntax to grep for, not shell expansion
+client_id_lines() { mint_step "$1" | grep -c '^ *client-id: ${{ vars.UPDATER_CLIENT_ID }}$' || true; }
+app_id_lines() { mint_step "$1" | grep -c '^ *app-id:' || true; }
+secret_client_id_lines() { mint_step "$1" | grep -c 'client-id:.*secrets\.' || true; }
+
+check "the updater app is named by client-id from vars.UPDATER_CLIENT_ID" "1" \
+	"$(client_id_lines "$WORKFLOW")"
+check "and the mint step carries no app-id" "0" "$(app_id_lines "$WORKFLOW")"
+check "and reads no client id from a secret" "0" "$(secret_client_id_lines "$WORKFLOW")"
+
+# Planted mint steps, written here rather than copied from the workflow, so each
+# case holds whatever the shipped file holds. Each one carries one identifier
+# line; the control carries the form that passes, and must count 1.
+planted() { # <name> <the one identifier line of the mint step> -> path of the planted step
+	local f="$WORK/planted-$1.yml"
+	# shellcheck disable=SC2016 # the ${{ }} is Actions syntax written to the planted file, not expanded
+	printf '%s\n' \
+		'      - name: Mint a token for the updater app' \
+		'        id: app' \
+		'        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0' \
+		'        with:' \
+		"          $2" \
+		'          private-key: ${{ secrets.UPDATER_APP_PRIVATE_KEY }}' \
+		'          permission-contents: write' \
+		'' > "$f"
+	printf '%s' "$f"
+}
+# shellcheck disable=SC2016 # the ${{ }} is Actions syntax to grep for, not shell expansion
+check "the planted control with the passing form counts 1" "1" \
+	"$(client_id_lines "$(planted control 'client-id: ${{ vars.UPDATER_CLIENT_ID }}')")"
+# shellcheck disable=SC2016 # the ${{ }} is Actions syntax, not shell expansion
+check "a planted app-id is refused" "1" \
+	"$(app_id_lines "$(planted app-id 'app-id: ${{ vars.UPDATER_APP_ID }}')")"
+# shellcheck disable=SC2016
+check "a planted client id read from a secret is refused" "1" \
+	"$(secret_client_id_lines "$(planted secret 'client-id: ${{ secrets.UPDATER_CLIENT_ID }}')")"
+check "a planted client id written in the file is refused" "0" \
+	"$(client_id_lines "$(planted literal 'client-id: Iv23liPlantedClientId')")"
+
 # --- exit code becomes `partial` -------------------------------------------
 
 sandbox "$WORK/a" 0 yes

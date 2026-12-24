@@ -36,6 +36,12 @@ for a in "$@"; do case "$a" in repos/*) url="$a" ;; esac; done
 case "$1 $2" in
 "api "*)
 	case "$url" in
+	*/actions/runs/*/jobs*)
+		rest="${url#*/actions/runs/}"
+		id="${rest%%/*}"
+		[ -e "$CASE/unreadable-jobs" ] && exit 1
+		cat "$CASE/jobs.$id.json" 2>/dev/null || echo '{"jobs":[]}'
+		;;
 	*/actions/runs/*) cat "$CASE/attempt.${url##*/}" 2>/dev/null || echo 1 ;;
 	*/comments*)
 		number="${url%/comments*}"
@@ -56,7 +62,7 @@ case "$1 $2" in
 		;;
 	esac
 	;;
-"issue create" | "issue comment" | "issue reopen")
+"issue create" | "issue comment" | "issue reopen" | "issue close")
 	echo "$*" | tr '\n' ' ' >>"$CASE/done"
 	echo >>"$CASE/done"
 	[ "$2" != create ] || echo https://github.com/o/r/issues/7
@@ -75,6 +81,20 @@ run() { # <id> <status> <conclusion> <attempt> <created> [actor]
 	printf '{"id":%s,"status":"%s","conclusion":"%s","run_attempt":%s,"created_at":"%s","html_url":"https://x/r/%s","actor":{"login":"%s"}}' \
 		"$1" "$2" "$3" "$4" "$5" "$1" "${6:-someone}"
 }
+# The jobs of one run, as the API returns them.
+job() { # <name> <conclusion> <runner json> <steps json>
+	printf '{"name":"%s","status":"completed","conclusion":"%s","runner_name":%s,"labels":["macos-latest"],"steps":%s,"started_at":"2030-01-10T09:04:49Z","completed_at":"2030-01-10T09:19:57Z"}' \
+		"$1" "$2" "$3" "$4"
+}
+# The job GitHub cancelled before a runner took it, as the API answered it: an empty runner name.
+never_got_a_runner() { job "Validate on macOS" cancelled '""' '[]'; }
+with_jobs() { # <case> <run id> <job json>...
+	local dir="$WORK/$1" id="$2" IFS=,
+	shift 2
+	mkdir -p "$dir"
+	printf '{"jobs":[%s]}' "$*" >"$dir/jobs.$id.json"
+}
+
 given() { # <case> <workflow.event> <run>...
 	local dir="$WORK/$1" file="$2"
 	shift 2
@@ -150,12 +170,12 @@ check "a stale listing cannot start a second attempt again" "0" "$(did already)"
 
 BOT='github-actions[bot]'
 MARK='<!-- retry-scheduled: https://x/r/'
-issue() { # <case> <state> <author> <created> <run in the body, or none>
-	local body="text"
+issue() { # <case> <state> <author> <created> <run in the body, or none> [title]
+	local body="text" title="${6:-Scheduled run failed: a.yml}"
 	[ "$5" = none ] || body="text
 $MARK$5 -->"
-	jq -n --arg s "$2" --arg a "$3" --arg c "$4" --arg b "$body" \
-		'[{number:7,title:"Scheduled run failed: a.yml",state:$s,user:{login:$a},created_at:$c,body:$b}]' >"$WORK/$1/issues.json"
+	jq -n --arg s "$2" --arg a "$3" --arg c "$4" --arg b "$body" --arg t "$title" \
+		'[{number:7,title:$t,state:$s,user:{login:$a},created_at:$c,body:$b}]' >"$WORK/$1/issues.json"
 }
 comment() { # <case> <author> <created> <body>
 	jq -n --arg a "$2" --arg c "$3" --arg b "$4" --arg u "${5:-$3}" \
@@ -255,6 +275,131 @@ check "and the others are still handled" "1" "$(count unread 'run rerun 1')"
 given bad a.yml.schedule
 go bad a.yml:again
 check "an unknown mode is an error" "1" "$(cat "$WORK/bad/rc")"
+
+# --- a run that never got a runner ---------------------------------
+#
+# The job GitHub cancelled before a runner took it: cancelled, no
+# runner, no step. The work never started, so the run is a run that did
+# not happen, not a failed run.
+
+given never a.yml.schedule "$(run 1 completed failure 1 $T)"
+with_jobs never 1 "$(never_got_a_runner)" "$(job Commit skipped null '[]')"
+go never a.yml:rerun
+check "a run that never got a runner is started again, not written down" "1 0" \
+	"$(count never 'run rerun 1 -R o/r --failed') $(count never 'issue create')"
+
+given spent a.yml.schedule "$(run 1 completed failure 3 $T)"
+with_jobs spent 1 "$(job "Validate on macOS" cancelled null '[]')" "$(job Commit skipped null '[]')"
+go spent a.yml:rerun
+check "a run that never got a runner is written down when its attempts are spent" "0 1" \
+	"$(count spent 'run rerun') $(count spent 'issue create -R o/r --title Scheduled run had no runner: a.yml')"
+check "and the issue says which job waited and for which runner" "1 1" \
+	"$(count spent 'issue create .*Validate on macOS') $(count spent 'issue create .*macos-latest')"
+check "and how many attempts it reached and how long it took" "1 1 1" \
+	"$(count spent 'issue create .*reached 3 attempts') $(count spent 'issue create .*never got a runner either') $(count spent 'issue create .*waited 15 minutes for one')"
+
+given starvedfailed a.yml.schedule "$(run 1 completed failure 2 $T)"
+with_jobs starvedfailed 1 "$(job Validate failure '"GitHub Actions 9"' '[{"name":"a"}]')" "$(never_got_a_runner)"
+go starvedfailed a.yml:rerun
+check "a run with a real failure and a job that never got a runner is a real failure" "1 0" \
+	"$(count starvedfailed 'issue create -R o/r --title Scheduled run failed: a.yml') $(count starvedfailed 'Scheduled run had no runner')"
+
+given interrupted a.yml.schedule "$(run 1 completed failure 2 $T)"
+with_jobs interrupted 1 "$(job "Validate on macOS" cancelled '"GitHub Actions 9"' '[]')" "$(never_got_a_runner)"
+go interrupted a.yml:rerun
+check "a job cancelled after a runner took it is a real failure too" "1 0" \
+	"$(count interrupted 'issue create -R o/r --title Scheduled run failed: a.yml') $(count interrupted 'Scheduled run had no runner')"
+
+given nojobs a.yml.schedule "$(run 1 completed failure 2 $T)"
+touch "$WORK/nojobs/unreadable-jobs"
+go nojobs a.yml:rerun
+check "a run whose jobs cannot be read keeps today's behaviour" "1 0" \
+	"$(count nojobs 'issue create -R o/r --title Scheduled run failed: a.yml') $(count nojobs 'Scheduled run had no runner')"
+
+given twice a.yml.schedule "$(run 2 completed failure 2 $T)" "$(run 1 completed failure 1 2030-01-10T08:00:00Z)"
+with_jobs twice 2 "$(never_got_a_runner)"
+go twice a.yml:rerun
+check "two failures since the last success keep today's behaviour" "1 0" \
+	"$(count twice 'issue create -R o/r --title Scheduled run failed: a.yml') $(count twice 'Scheduled run had no runner')"
+
+given quietnever a.yml.schedule "$(run 1 completed failure 3 $T)"
+with_jobs quietnever 1 "$(never_got_a_runner)"
+go quietnever a.yml:quiet
+check "a workflow with its own issue gets none here" "0" "$(count quietnever 'issue create')"
+
+# A job cancelled after a runner took it is a real cancellation, whichever of its two signs is present.
+given interruptedsteps a.yml.schedule "$(run 1 completed failure 2 $T)"
+with_jobs interruptedsteps 1 "$(job "Validate on macOS" cancelled '""' '[{"name":"a"}]')" "$(never_got_a_runner)"
+go interruptedsteps a.yml:rerun
+check "a job cancelled after its steps ran, with no runner name, is a real failure" "1 0" \
+	"$(count interruptedsteps 'issue create -R o/r --title Scheduled run failed: a.yml') $(count interruptedsteps 'Scheduled run had no runner')"
+
+# A jobs listing that cannot be read, or that is empty, says nothing about a runner: it is not starvation.
+given unread1 a.yml.schedule "$(run 1 completed failure 1 $T)"
+touch "$WORK/unread1/unreadable-jobs"
+go unread1 a.yml:rerun
+check "a first failure whose jobs cannot be read is started again once, not written down as starved" "1 0" \
+	"$(count unread1 'run rerun 1 -R o/r --failed') $(count unread1 'Scheduled run had no runner')"
+
+given nojobs1 a.yml.schedule "$(run 1 completed failure 1 $T)"
+with_jobs nojobs1 1
+go nojobs1 a.yml:rerun
+check "a first failure whose listing of jobs is empty is started again once, not written down as starved" "1 0" \
+	"$(count nojobs1 'run rerun 1 -R o/r --failed') $(count nojobs1 'Scheduled run had no runner')"
+
+given nojobs2 a.yml.schedule "$(run 1 completed failure 2 $T)"
+with_jobs nojobs2 1
+go nojobs2 a.yml:rerun
+check "a second failure whose listing of jobs is empty is written down as a failure" "1 0" \
+	"$(count nojobs2 'issue create -R o/r --title Scheduled run failed: a.yml') $(count nojobs2 'Scheduled run had no runner')"
+
+# --- the issue of a run that never got a runner ---------------------
+#
+# The runner queue is free again: the automation closes what it opened.
+
+given healthy a.yml.schedule "$(run 2 completed success 1 $T)" "$(run 1 completed failure 3 2030-01-10T08:00:00Z)"
+issue healthy open "$BOT" $OLD 1 "Scheduled run had no runner: a.yml"
+go healthy a.yml:rerun
+check "the issue of a run that never got a runner is closed when a later run passed" "1" \
+	"$(count healthy 'issue close 7')"
+check "and the comment says why" "1" "$(count healthy 'closed by the automation')"
+
+given sick a.yml.schedule "$(run 2 completed failure 1 $T)"
+issue sick open "$BOT" $OLD 1 "Scheduled run had no runner: a.yml"
+go sick a.yml:rerun
+check "the issue of a run that never got a runner is left open while the workflow still fails" "0" \
+	"$(count sick 'issue close')"
+
+given alreadyclosed a.yml.schedule "$(run 2 completed success 1 $T)"
+issue alreadyclosed closed "$BOT" $OLD 1 "Scheduled run had no runner: a.yml"
+go alreadyclosed a.yml:rerun
+check "an issue that is already closed is not closed again" "0" \
+	"$(count alreadyclosed 'issue close')"
+
+given somebodyelse a.yml.schedule "$(run 2 completed success 1 $T)"
+issue somebodyelse open outsider $OLD 1 "Scheduled run had no runner: a.yml"
+go somebodyelse a.yml:rerun
+check "an issue of the same title by someone else is not closed" "0" \
+	"$(count somebodyelse 'issue close')"
+
+given realissue a.yml.schedule "$(run 2 completed success 1 $T)"
+issue realissue open "$BOT" $OLD 1
+go realissue a.yml:rerun
+check "the issue of a real failure is not closed by the automation" "0" \
+	"$(count realissue 'issue close')"
+
+given nomarker a.yml.schedule "$(run 2 completed success 1 $T)"
+issue nomarker open "$BOT" $OLD none "Scheduled run had no runner: a.yml"
+go nomarker a.yml:rerun
+check "an issue of the bot without the marker is not closed" "0" \
+	"$(count nomarker 'issue close')"
+
+# No run passed since the failure, only one is running: nothing says the queue is free.
+given running a.yml.schedule "$(run 2 in_progress null 1 $T)"
+issue running open "$BOT" $OLD 1 "Scheduled run had no runner: a.yml"
+go running a.yml:rerun
+check "an issue is not closed when no later run has passed" "0" \
+	"$(count running 'issue close')"
 
 echo "$pass passed, $fail failed"
 printf 'DONE %s %d %d\n' "${BASH_SOURCE[0]##*/}" "$pass" "$fail"

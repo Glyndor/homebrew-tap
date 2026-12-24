@@ -15,3 +15,16 @@ retry-since-success	scripts/monitoring/retry-scheduled.sh	[$r[:($ok // length)][
 retry-edited	scripts/monitoring/retry-scheduled.sh	 and .updated_at == .created_at) |	) |	tests/monitoring/retry-scheduled.test.sh
 retry-comment-create	scripts/monitoring/retry-scheduled.sh	gh issue comment "$url" -R "$REPO" --body "$body" >/dev/null	true	tests/monitoring/retry-scheduled.test.sh
 retry-empty-history	scripts/monitoring/retry-scheduled.sh	{ grep . || true; }	grep .	tests/monitoring/retry-scheduled.test.sh
+retry-starved-real	scripts/monitoring/retry-scheduled.sh	failed: .conclusion | IN("failure", "timed_out", "startup_failure");	failed: .conclusion == "success";	tests/monitoring/retry-scheduled.test.sh
+retry-starved-interrupted	scripts/monitoring/retry-scheduled.sh	interrupted: .conclusion == "cancelled" and (((.runner_name // "") | length) > 0 or (.steps | length) > 0);	interrupted: false;	tests/monitoring/retry-scheduled.test.sh
+retry-starved-bound	scripts/monitoring/retry-scheduled.sh	[ "$attempt" -ge "$STARVED_ATTEMPTS" ]	[ "$attempt" -ge 99 ]	tests/monitoring/retry-scheduled.test.sh
+retry-starved-only-one	scripts/monitoring/retry-scheduled.sh	[ "$count" = 1 ] || return 1	[ "$count" -ge 1 ] || return 1	tests/monitoring/retry-scheduled.test.sh
+retry-starved-title	scripts/monitoring/retry-scheduled.sh	starved_title() { printf 'Scheduled run had no runner: %s' "$1"; }	starved_title() { printf 'Scheduled run failed: %s' "$1"; }	tests/monitoring/retry-scheduled.test.sh
+retry-starved-unreadable	scripts/monitoring/retry-scheduled.sh	list="$(jobs "$id")" || return 1	list="$(jobs "$id")" || list='[{"conclusion":"cancelled","runner_name":"","steps":[]}]'	tests/monitoring/retry-scheduled.test.sh
+retry-starved-close	scripts/monitoring/retry-scheduled.sh	gh issue close "$number" -R "$REPO" --comment \	gh issue comment "$number" -R "$REPO" --comment \	tests/monitoring/retry-scheduled.test.sh
+retry-starved-close-open	scripts/monitoring/retry-scheduled.sh	 and .state == "open")] | max_by(.number) // empty'	)] | max_by(.number) // empty'	tests/monitoring/retry-scheduled.test.sh
+retry-starved-close-when	scripts/monitoring/retry-scheduled.sh	[ -z "$failures" ] || return 0	[ -n "$failures" ] || return 0	tests/monitoring/retry-scheduled.test.sh
+retry-starved-close-passed	scripts/monitoring/retry-scheduled.sh	[ -n "$passed" ] || return 0	[ -n "$passed" ] || true	tests/monitoring/retry-scheduled.test.sh
+retry-starved-close-marker	scripts/monitoring/retry-scheduled.sh	and ((.body // "") | contains($m)) and .state == "open")]	and .state == "open")]	tests/monitoring/retry-scheduled.test.sh
+retry-starved-close-author	scripts/monitoring/retry-scheduled.sh	--arg t "$(starved_title "$1")" --arg b "$BOT" --arg m "$MARK" '[.[] | select(.user.login == $b and .title == $t	--arg t "$(starved_title "$1")" --arg b "$BOT" --arg m "$MARK" '[.[] | select(.title == $t	tests/monitoring/retry-scheduled.test.sh
+retry-starved-close-title	scripts/monitoring/retry-scheduled.sh	--arg t "$(starved_title "$1")"	--arg t "Scheduled run failed: $1"	tests/monitoring/retry-scheduled.test.sh

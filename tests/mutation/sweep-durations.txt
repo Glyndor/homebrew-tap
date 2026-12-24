@@ -9,5 +9,5 @@ tests/mutation/catalog.d/switch-rule.txt	189	1324	measured on a runner by the di
 tests/mutation/catalog.d/ruleset.txt	30	141	estimated from the dispatch of 2026-11-22 (run 44972571580): 1067 seconds over 226 entries, scaled to 30 entries
 tests/mutation/catalog.d/install.txt	37	175	estimated from the dispatch of 2026-11-22 (run 44972571580): 1067 seconds over 226 entries, scaled to 37 entries
 tests/mutation/catalog.d/verify-published.txt	12	57	estimated from the dispatch of 2026-11-22 (run 44972571580): 1067 seconds over 226 entries, scaled to 12 entries
-tests/mutation/catalog.d/scheduled-retry.txt	16	26	measured locally on 2026-12-23 by running this fragment alone in a scratch copy (the sweep printed 26 seconds over 16 entries), not yet on a runner: replace by the runner's figure
+tests/mutation/catalog.d/scheduled-retry.txt	29	105	measured locally on 2026-12-24 by applying this fragment by hand in scratch copies (the 29 suite runs took 105 seconds over 29 entries), not yet on a runner: replace by the runner's figure
 tests/mutation/catalog.d/dependabot-merge.txt	69	726	estimated from the time of the two suites on a workstation, to be replaced by the time the run prints

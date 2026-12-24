@@ -91,7 +91,7 @@ check_with() { # $1=field $2=value
 }
 
 said() { # $1=output $2=fragment
-	printf '%s\n' "$1" | grep -qF -- "$2" && echo 1 || echo 0
+	grep -qF -- "$2" <<<"$1" && echo 1 || echo 0
 }
 
 said_any_rule() { # $1=output

@@ -173,7 +173,7 @@ before=$(date -u -d "$((MAX_AGE_DAYS + 1)) days ago" +%Y-%m-%d)
 run_step "$MAX_AGE_DAYS" "$WORK/url-window.resp" >/dev/null
 after=$(date -u -d "$((MAX_AGE_DAYS + 1)) days ago" +%Y-%m-%d)
 check "the first call's URL contains the window cutoff date" "1" \
-	"$(out=$(awk -v RS='\0' 'NR==1 {print; exit}' "$WORK/gh.log") && grep -qE "created=%3E%3D(${before}|${after})T" <<<"$out" && echo 1 || echo 0)"
+	"$(grep -qE "created=%3E%3D(${before}|${after})T" <<<"$(awk -v RS='\0' 'NR==1 {print; exit}' "$WORK/gh.log")" && echo 1 || echo 0)"
 
 # --- three windowed attempts with 20s sleep between ---------------------
 #
@@ -200,7 +200,7 @@ check "C: empty x3 then old unwindowed fails (exit 1)" "1" "$rc"
 check "C: gh was called exactly 4 times" "4" \
 	"$(grep -acz . "$WORK/gh.log" | tr -d ' ')"
 check "C: the 4th call's URL does NOT contain the window filter" "1" \
-	"$(out=$(awk -v RS='\0' 'NR==4 {print; exit}' "$WORK/gh.log") && grep -q 'created=' <<<"$out" && echo 0 || echo 1)"
+	"$(grep -q 'created=' <<<"$(awk -v RS='\0' 'NR==4 {print; exit}' "$WORK/gh.log")" && echo 0 || echo 1)"
 check "C: the output names the age it measured (11 days)" "1" \
 	"$(grep -q '11 days ago' <<<"$out" && echo 1 || echo 0)"
 check "C: sleep was called exactly 2 times" "2" \
@@ -284,7 +284,7 @@ before=$(date -u -d "25 hours ago" +%Y-%m-%dT%H)
 MAX_AGE_HOURS=24 run_step 0 "$WORK/hours-window.resp" >/dev/null
 after=$(date -u -d "25 hours ago" +%Y-%m-%dT%H)
 check "the hours window cutoff is 25 hours back" "1" \
-	"$(out=$(awk -v RS='\0' 'NR==1 {print; exit}' "$WORK/gh.log") && grep -qE "created=%3E%3D(${before}|${after}):" <<<"$out" && echo 1 || echo 0)"
+	"$(grep -qE "created=%3E%3D(${before}|${after}):" <<<"$(awk -v RS='\0' 'NR==1 {print; exit}' "$WORK/gh.log")" && echo 1 || echo 0)"
 
 # --- exactly one of the two limits --------------------------------------
 #

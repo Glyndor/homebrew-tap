@@ -136,10 +136,10 @@ check "and one with no run stops it" "rc=1|calls=1" "$(VERIFIED_FROM="$OLD" run)
 check "as judged by nobody" "1" "$(said 'judged by nobody')"
 fresh; relation "$OLD" "$B" ahead; answer runs-last 15368 completed:success
 check "and one whose guard passed lets the scripts run, with the old record still written" "rc=0|calls=1" "$(VERIFIED_FROM="$OLD" run)"
-for status in behind diverged identical; do
-	fresh; relation "$NEW" "$B" "$status"; answer runs-last 15368 completed:success
-	check "a record that is '$status' of the commit main had stops the job, though that guard passed" "rc=1|calls=0" "$(VERIFIED_FROM="$NEW" run)"
-	check "and says the record did not come before it ($status)" "1" "$(said 'is not a commit that came before the one main had')"
+for rel in behind diverged identical; do
+	fresh; relation "$NEW" "$B" "$rel"; answer runs-last 15368 completed:success
+	check "a record that is '$rel' of the commit main had stops the job, though that guard passed" "rc=1|calls=0" "$(VERIFIED_FROM="$NEW" run)"
+	check "and says the record did not come before it ($rel)" "1" "$(said 'is not a commit that came before the one main had')"
 done
 fresh; answer runs-last 15368 completed:success
 check "a record GitHub does not know stops the job" "rc=1|calls=0" "$(VERIFIED_FROM="$NEW" run)"

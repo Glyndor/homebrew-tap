@@ -19,10 +19,25 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 RESOLVER="$HERE/scripts/quality/scope/ci-job-scope.sh"
-SCOPE_MAP="$HERE/scripts/quality/scope/suite-scope.txt"
 WORKFLOW="$HERE/.github/workflows/tests.yml"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+# The real map as the resolver reads it: the main map, then each fragment of its folder in byte order.
+SCOPE_MAP="$WORK/scope-map.txt"
+python3 -I - "$HERE" "$SCOPE_MAP" <<'PY'
+import glob, os, sys
+root, out = sys.argv[1], sys.argv[2]
+parts = [os.path.join(root, "scripts/quality/scope/suite-scope.txt")]
+folder = os.path.join(root, "scripts/quality/scope/suite-scope.d")
+names = sorted((n for n in (os.listdir(folder) if os.path.isdir(folder) else [])
+                 if n.endswith(".txt") and os.path.isfile(os.path.join(folder, n))
+                 and not os.path.islink(os.path.join(folder, n))), key=os.fsencode)
+parts += [os.path.join(folder, n) for n in names]
+with open(out, "w", encoding="utf-8") as f:
+    for part in parts:
+        f.write(open(part, encoding="utf-8").read())
+        f.write("\n")
+PY
 pass=0; fail=0
 
 check() { # <description> <expected> <actual>
@@ -469,6 +484,125 @@ for suite in $FIXTURE_SUITES; do
 	[ "$(candidate "$suite")" = 1 ] || continue
 	check "a change in the monitoring fixture runs $suite" "1" "$(has "$suite" "$got")"
 done
+
+# The map continues in suite-scope.d/: the fragments are read after the main map, in byte order of
+# their names, and a pull request that touches the folder runs every suite. Each case builds its own
+# repository; the base holds what the case names and the pull request branches from it.
+FRAG=scripts/quality/scope/suite-scope.d
+MAIN_A=$'tests/a/one.test.sh\n\tscripts/a/**\n'
+FRAG_B=$'tests/b/two.test.sh\n\tscripts/b/**\n'
+ALL="tests/a/one.test.sh tests/b/two.test.sh tests/c/three.test.sh"
+# base_write <path> <content>: one file of the BASE, committed on main; the pull request branches from it.
+base_write() {
+	git -C "$R" checkout -q main
+	mkdir -p "$(dirname "$R/$1")"; printf '%s' "$2" > "$R/$1"
+	git -C "$R" add -A; git -C "$R" commit -qm "base $1"
+	git -C "$R" branch -D pr -q; git -C "$R" checkout -q -b pr
+}
+# base_link: a symbolic link in the folder of the BASE, pointing at the main map.
+base_link() {
+	git -C "$R" checkout -q main
+	mkdir -p "$R/$FRAG"; ln -s ../suite-scope.txt "$R/$FRAG/link.txt"
+	git -C "$R" add -A; git -C "$R" commit -qm "base link"
+	git -C "$R" branch -D pr -q; git -C "$R" checkout -q -b pr
+}
+# pr_write <path> <content>: one file of the pull request, committed by merge.
+pr_write() { mkdir -p "$(dirname "$R/$1")"; printf '%s' "$2" > "$R/$1"; }
+
+# A pull request that only changes a fragment, adds one, removes one or renames one runs every suite.
+repo frag-mod; base_write "$FRAG/monitoring.txt" $'tests/zz/none.test.sh\n\tnothing/**\n'
+pr_write "$FRAG/monitoring.txt" $'tests/zz/none.test.sh\n\tnothing/**\n\tother/**\n'; merge
+check "a pull request that changes a fragment runs every suite" "$ALL" "$(decide)"
+repo frag-add; pr_write "$FRAG/new.txt" $'tests/zz/none.test.sh\n\tnothing/**\n'; merge
+check "a pull request that adds a fragment runs every suite" "$ALL" "$(decide)"
+repo frag-del; base_write "$FRAG/monitoring.txt" $'tests/zz/none.test.sh\n\tnothing/**\n'
+git -C "$R" rm -q "$FRAG/monitoring.txt"; merge
+check "a pull request that removes a fragment runs every suite" "$ALL" "$(decide)"
+repo frag-mv; base_write "$FRAG/monitoring.txt" $'tests/zz/none.test.sh\n\tnothing/**\n'
+git -C "$R" mv "$FRAG/monitoring.txt" "$FRAG/other.txt"; merge
+check "a pull request that renames a fragment runs every suite" "$ALL" "$(decide)"
+
+# An entry in a fragment narrows its suite exactly as an entry in the main map does.
+repo frag-narrow; base_map "$MAIN_A"; base_write "$FRAG/monitoring.txt" "$FRAG_B"
+pr_write scripts/a/x.sh changed; merge
+check "a change under the main map's entry keeps its suite and drops the fragment's" \
+	"tests/a/one.test.sh tests/c/three.test.sh" "$(decide)"
+repo frag-narrow-b; base_map "$MAIN_A"; base_write "$FRAG/monitoring.txt" "$FRAG_B"
+pr_write DOCS.md changed; merge
+check "a change that no entry covers keeps only the suite with no entry" \
+	"tests/c/three.test.sh" "$(decide)"
+
+# An unreadable part of the map runs every suite, and so does a folder that is not a tree of .txt files.
+repo frag-link; base_link; pr_write scripts/b/y.sh changed; merge
+check "a fragment that is a symbolic link runs every suite" "$ALL" "$(decide)"
+repo frag-other; base_write "$FRAG/README" "notes"; pr_write scripts/b/y.sh changed; merge
+check "a file that is not a .txt file in the folder runs every suite" "$ALL" "$(decide)"
+repo frag-file; base_write "scripts/quality/scope/suite-scope.d" "not a folder"; pr_write scripts/b/y.sh changed; merge
+check "a folder that is a file runs every suite" "$ALL" "$(decide)"
+
+# The same suite in two files is refused, as it is inside one file.
+repo frag-dup; base_write "$FRAG/monitoring.txt" $'tests/a/one.test.sh\n\tscripts/a/**\n'
+pr_write scripts/b/y.sh changed; merge
+check "a suite listed in the main map and in a fragment runs every suite" "$ALL" "$(decide)"
+repo frag-dup2; base_map "$MAIN_A"; base_write "$FRAG/a.txt" "$FRAG_B"; base_write "$FRAG/b.txt" "$FRAG_B"
+pr_write scripts/a/x.sh changed; merge
+check "a suite listed in two fragments runs every suite" "$ALL" "$(decide)"
+
+# A fragment's first pattern is not joined to the last suite of the file before it, and a fragment with
+# no entry is refused: both run every suite.
+repo frag-lead; base_write "$FRAG/x.txt" $'\tnothing/**\n'
+pr_write scripts/a/x.sh changed; merge
+check "a fragment that starts with a pattern runs every suite" "$ALL" "$(decide)"
+repo frag-empty; base_write "$FRAG/x.txt" $'# nothing here\n'
+pr_write scripts/a/x.sh changed; merge
+check "a fragment with no entry runs every suite" "$ALL" "$(decide)"
+
+# A base without the folder decides as before.
+repo frag-none; pr_write scripts/a/x.sh changed; merge
+check "a base without the folder keeps the suites it always kept" \
+	"tests/a/one.test.sh tests/c/three.test.sh" "$(decide)"
+
+# base_raw <path> <printf format>: one file of the BASE with exact bytes (a NUL cannot live in a bash string).
+# shellcheck disable=SC2059 # the caller passes a format: the bytes are written as escapes
+base_raw() {
+	git -C "$R" checkout -q main
+	mkdir -p "$(dirname "$R/$1")"; printf "$2" > "$R/$1"
+	git -C "$R" add -A; git -C "$R" commit -qm "base $1"
+	git -C "$R" branch -D pr -q; git -C "$R" checkout -q -b pr
+}
+# A fragment that is not text, or that cannot be parsed, or a folder that holds something other than
+# regular .txt files: every suite runs, and the suite of the fragment's own entry is not skipped.
+repo frag-utf8; base_map "$MAIN_A"; base_raw "$FRAG/x.txt" 'tests/b/two.test.sh\n\tscripts/b/**\377\n'
+pr_write scripts/b/y.sh changed; merge
+check "a fragment that is not UTF-8 runs every suite" "$ALL" "$(decide)"
+repo frag-nul; base_map "$MAIN_A"; base_raw "$FRAG/x.txt" 'tests/b/two.test.sh\n\tscripts/b/**\000\n'
+pr_write scripts/b/y.sh changed; merge
+check "a fragment whose pattern holds a NUL byte runs every suite" "$ALL" "$(decide)"
+repo frag-nopattern; base_write "$FRAG/x.txt" $'tests/zz/none.test.sh\n'
+pr_write scripts/a/x.sh changed; merge
+check "a fragment with a suite and no pattern runs every suite" "$ALL" "$(decide)"
+repo frag-zero; base_write "$FRAG/x.txt" ""
+pr_write scripts/a/x.sh changed; merge
+check "a zero-byte fragment runs every suite" "$ALL" "$(decide)"
+repo frag-subdir; base_map "$MAIN_A"; base_write "$FRAG/sub/x.txt" $'tests/b/two.test.sh\n\tscripts/b/**\n'
+pr_write scripts/b/y.sh changed; merge
+check "a subdirectory inside the folder runs every suite" "$ALL" "$(decide)"
+
+# A name with a space or a newline is an ordinary fragment: its entry decides.
+repo frag-space; base_map "$MAIN_A"; base_write "$FRAG/my map.txt" "$FRAG_B"
+pr_write scripts/b/y.sh changed; merge
+check "a fragment whose name holds a space decides like any other" \
+	"tests/b/two.test.sh tests/c/three.test.sh" "$(decide)"
+repo frag-newline; base_map "$MAIN_A"; base_write "$FRAG/"$'x\ny.txt' "$FRAG_B"
+pr_write scripts/b/y.sh changed; merge
+check "a fragment whose name holds a newline decides like any other" \
+	"tests/b/two.test.sh tests/c/three.test.sh" "$(decide)"
+
+# A dot-prefixed fragment is read like any other: its entry decides.
+repo frag-hidden; base_map "$MAIN_A"; base_write "$FRAG/.hidden.txt" "$FRAG_B"
+pr_write scripts/b/y.sh changed; merge
+check "a dot-prefixed fragment decides like any other" \
+	"tests/b/two.test.sh tests/c/three.test.sh" "$(decide)"
 
 echo
 echo "$pass passed, $fail failed"

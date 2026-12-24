@@ -114,17 +114,32 @@ def audit(spec, map_text=None):
     return found
 
 
+def map_parts():
+    """The main map and each fragment of its folder, each as its own text, in the order the resolver
+    reads them: every regular .txt file of the folder, dot-prefixed names included, in byte order."""
+    folder = root / "scripts/quality/scope/suite-scope.d"
+    names = []
+    if folder.is_dir():
+        names = sorted((p for p in folder.iterdir()
+                        if p.name.endswith(".txt") and p.is_file() and not p.is_symlink()),
+                       key=lambda p: os.fsencode(p.name))
+    return [(root / MAP).read_text()] + [p.read_text() for p in names]
+
+
 def scope_entry(suite, text=None):
-    patterns, current = None, None
-    for raw in (text if text is not None else (root / MAP).read_text()).splitlines():
-        if not raw.strip() or raw.lstrip().startswith("#"):
-            continue
-        if not raw[:1].isspace():
-            current = raw.strip()
-            if current == suite:
-                patterns = []
-        elif current == suite:
-            patterns.append(raw.strip())
+    """The patterns of one suite. Each part is parsed on its own, as the resolver parses it."""
+    patterns = None
+    for part in ([text] if text is not None else map_parts()):
+        current = None
+        for raw in part.splitlines():
+            if not raw.strip() or raw.lstrip().startswith("#"):
+                continue
+            if not raw[:1].isspace():
+                current = raw.strip()
+                if current == suite:
+                    patterns = []
+            elif current == suite:
+                patterns.append(raw.strip())
     return patterns
 
 

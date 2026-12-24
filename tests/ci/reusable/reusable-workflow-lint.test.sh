@@ -457,7 +457,22 @@ for name in executed:
 PY
 }
 
-MAP_REAL="$HERE/scripts/quality/scope/suite-scope.txt"
+# The real map as the resolver reads it: the main map, then each fragment of its folder in byte order.
+MAP_REAL="$WORK/scope-map.txt"
+python3 -I - "$HERE" "$MAP_REAL" <<'PYMAP'
+import glob, os, sys
+root, out = sys.argv[1], sys.argv[2]
+parts = [os.path.join(root, "scripts/quality/scope/suite-scope.txt")]
+folder = os.path.join(root, "scripts/quality/scope/suite-scope.d")
+names = sorted((n for n in (os.listdir(folder) if os.path.isdir(folder) else [])
+                 if n.endswith(".txt") and os.path.isfile(os.path.join(folder, n))
+                 and not os.path.islink(os.path.join(folder, n))), key=os.fsencode)
+parts += [os.path.join(folder, n) for n in names]
+with open(out, "w", encoding="utf-8") as f:
+    for part in parts:
+        f.write(open(part, encoding="utf-8").read())
+        f.write("\n")
+PYMAP
 real="$(unmapped_rules "$WORKFLOW" "$MAP_REAL")"
 check "the workflow runs at least three rule scripts of its own" "1" \
 	"$(printf '%s\n' "$real" | grep -c '^executed [3-9]')"

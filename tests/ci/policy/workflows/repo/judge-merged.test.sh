@@ -12,7 +12,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 # "yes" once the merge job is in the tree.
-MERGE_JOB=no
+MERGE_JOB=yes
 pass=0
 fail=0
 check() { # <description> <expected> <actual>

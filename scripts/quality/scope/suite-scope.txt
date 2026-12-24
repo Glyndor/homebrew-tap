@@ -407,6 +407,8 @@ tests/ci/policy/workflows/repo/main-judges-from-the-commit-it-had.test.sh
 tests/ci/policy/workflows/repo/judge-merged.test.sh
 	.github/workflows/judge-merged.yml
 	.github/workflows/pushes-to-main.yml
+	.github/workflows/dependabot-merge.yml
+	scripts/ci/dependabot/merge.sh
 
 tests/ci/policy/workflows/repo/push-guard-trusts-the-commit-it-had.test.sh
 	.github/workflows/**

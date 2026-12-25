@@ -1,8 +1,11 @@
 name: Retry scheduled runs
 
 # A scheduled run that fails is started again once, as a second attempt of the same run; when that
-# fails too, an issue says so. A workflow that publishes is never started again: its first failure
-# is written down and its next scheduled run is the retry. A finished run wakes this at once, and
+# fails too, an issue says so. Every watched workflow is in the `rerun` mode: the `report` mode, which
+# starts no workflow again and writes its first failure down, is for a workflow that must not run
+# twice, and no watched workflow uses it. `update.yml` is watched in `rerun` mode: its commit job commits
+# only against the head its render read and refuses any other, so a second attempt of its failed jobs
+# cannot commit a second time. A finished run wakes this at once, and
 # the sweep on the clock catches what that misses. A scheduled run whose only non-successful jobs never
 # got a runner is a run that did not happen: it is started again up to a bound before it is written down.
 # Nothing of the run that woke it is read, checked out or run: the script asks the run history.
@@ -38,9 +41,12 @@ jobs:
   retry:
     name: retry
     runs-on: ubuntu-26.04
-    # The script reads the listing of the runs of seven workflows, and the jobs of the run it acts on;
-    # each read is tried three times with twenty seconds between them, so the worst case is a few
-    # minutes of sleeping on top of the calls.
+    # The listing of the runs of each of the seven workflows is read again, twenty seconds later, when it
+    # comes back empty or fails: at most two sleeps each, so an idle pass sleeps 7 x 2 x 20 = 280 seconds.
+    # A run that starved is read further: its own attempt, and the jobs of each of its attempts (at most
+    # six attempts, three pages of jobs each), and then the calls that report it. Counted, that is about
+    # 220 calls in the worst case: 280 seconds of sleeping and about 440 seconds of calls at two seconds a
+    # call, twelve minutes in all, inside the twenty minutes of this job.
     timeout-minutes: 20
     permissions:
       contents: read

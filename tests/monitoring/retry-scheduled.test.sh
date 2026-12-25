@@ -36,13 +36,33 @@ for a in "$@"; do case "$a" in repos/*) url="$a" ;; esac; done
 case "$1 $2" in
 "api "*)
 	case "$url" in
+	*/actions/runs/*/attempts/*/jobs*)
+		# The jobs of one attempt: jobs.<run>.<attempt>.json, or the run's own file (the latest attempt)
+		# for an attempt that has none of its own.
+		rest="${url#*/actions/runs/}"
+		id="${rest%%/*}"
+		n="${rest#*/attempts/}"
+		n="${n%%/*}"
+		[ -e "$CASE/unreadable-jobs" ] && exit 1
+		[ -e "$CASE/unreadable-attempt.$n" ] && exit 1
+		f="$CASE/jobs.$id.$n.json"
+		[ -e "$f" ] || f="$CASE/jobs.$id.json"
+		[ -e "$f" ] || f=/dev/null
+		# A page of at most 100 jobs, as the API answers it, with the number of jobs the API counts.
+		pg=1
+		case "$url" in *'&page='*) pg="${url##*&page=}" ;; esac
+		jq -c --argjson p "$pg" '{total_count: (.total_count // (.jobs | length)), jobs: .jobs[(($p - 1) * 100):($p * 100)]}' "$f"
+		;;
 	*/actions/runs/*/jobs*)
 		rest="${url#*/actions/runs/}"
 		id="${rest%%/*}"
 		[ -e "$CASE/unreadable-jobs" ] && exit 1
 		cat "$CASE/jobs.$id.json" 2>/dev/null || echo '{"jobs":[]}'
 		;;
-	*/actions/runs/*) cat "$CASE/attempt.${url##*/}" 2>/dev/null || echo 1 ;;
+	*/actions/runs/*)
+		[ ! -e "$CASE/unreadable-run" ] || exit 1
+		cat "$CASE/attempt.${url##*/}" 2>/dev/null || echo 1
+		;;
 	*/comments*)
 		number="${url%/comments*}"
 		jq -r "$filter" "$CASE/comments.${number##*/}.json" 2>/dev/null || true
@@ -65,6 +85,11 @@ case "$1 $2" in
 "issue create" | "issue comment" | "issue reopen" | "issue close")
 	echo "$*" | tr '\n' ' ' >>"$CASE/done"
 	echo >>"$CASE/done"
+	case "$2" in
+	create) [ ! -e "$CASE/nocreate" ] || exit 1 ;;
+	comment) [ ! -e "$CASE/nocomment" ] || exit 1 ;;
+	close) [ ! -e "$CASE/noclose" ] || exit 1 ;;
+	esac
 	[ "$2" != create ] || echo https://github.com/o/r/issues/7
 	;;
 "run rerun")
@@ -82,9 +107,9 @@ run() { # <id> <status> <conclusion> <attempt> <created> [actor]
 		"$1" "$2" "$3" "$4" "$5" "$1" "${6:-someone}"
 }
 # The jobs of one run, as the API returns them.
-job() { # <name> <conclusion> <runner json> <steps json>
-	printf '{"name":"%s","status":"completed","conclusion":"%s","runner_name":%s,"labels":["macos-latest"],"steps":%s,"started_at":"2030-01-10T09:04:49Z","completed_at":"2030-01-10T09:19:57Z"}' \
-		"$1" "$2" "$3" "$4"
+job() { # <name> <conclusion> <runner json> <steps json> [label]
+	printf '{"name":"%s","status":"completed","conclusion":"%s","runner_name":%s,"labels":["%s"],"steps":%s,"started_at":"2030-01-10T09:04:49Z","completed_at":"2030-01-10T09:19:57Z"}' \
+		"$1" "$2" "$3" "${5:-macos-latest}" "$4"
 }
 # The job GitHub cancelled before a runner took it, as the API answered it: an empty runner name.
 never_got_a_runner() { job "Validate on macOS" cancelled '""' '[]'; }
@@ -99,8 +124,13 @@ given() { # <case> <workflow.event> <run>...
 	local dir="$WORK/$1" file="$2"
 	shift 2
 	mkdir -p "$dir"
-	local IFS=,
+	local IFS=, r rid rattempt
 	printf '{"workflow_runs":[%s]}' "$*" >"$dir/$file.json"
+	# The run itself answers the attempt it has reached: the listing's number, unless a case writes another.
+	for r in "$@"; do
+		IFS=' ' read -r rid rattempt < <(jq -r '"\(.id) \(.run_attempt)"' <<<"$r")
+		[ -e "$dir/attempt.$rid" ] || echo "$rattempt" >"$dir/attempt.$rid"
+	done
 }
 go() { # <case> <watched>
 	mkdir -p "$WORK/$1"
@@ -400,6 +430,249 @@ issue running open "$BOT" $OLD 1 "Scheduled run had no runner: a.yml"
 go running a.yml:rerun
 check "an issue is not closed when no later run has passed" "0" \
 	"$(count running 'issue close')"
+
+# --- the writes of a run that never got a runner are never silent ----
+#
+# A re-run that cannot be started fails the pass while the run is young, as a run that failed for a
+# reason does; once it is old it is written down, and quiet mode writes nothing.
+
+given rfy a.yml.schedule "$(run 1 completed failure 1 $T)"
+with_jobs rfy 1 "$(never_got_a_runner)"
+touch "$WORK/rfy/norerun"
+go rfy a.yml:rerun
+check "a re-run that cannot be started while the run is young fails the pass, with no issue" "1 0" \
+	"$(cat "$WORK/rfy/rc") $(count rfy 'issue create')"
+
+given rfo a.yml.schedule "$(run 1 completed failure 1 2030-01-10T01:00:00Z)"
+with_jobs rfo 1 "$(never_got_a_runner)"
+touch "$WORK/rfo/norerun"
+go rfo a.yml:rerun
+check "a re-run that cannot be started once the run is old is written down, saying so" "0 1 1" \
+	"$(cat "$WORK/rfo/rc") $(count rfo 'issue create -R o/r --title Scheduled run had no runner: a.yml') $(count rfo 'issue create .*could not be started again')"
+
+given rfq a.yml.schedule "$(run 1 completed failure 1 2030-01-10T01:00:00Z)"
+with_jobs rfq 1 "$(never_got_a_runner)"
+touch "$WORK/rfq/norerun"
+go rfq a.yml:quiet
+check "in quiet mode an old run that cannot be started again writes nothing and passes" "0 0" \
+	"$(cat "$WORK/rfq/rc") $(count rfq 'issue create')"
+
+# A write that fails in the path of a starved run fails the pass, and is never taken for handled.
+given cf a.yml.schedule "$(run 1 completed failure 3 $T)"
+with_jobs cf 1 "$(never_got_a_runner)"
+touch "$WORK/cf/nocreate"
+go cf a.yml:rerun
+check "a starved run at the bound whose issue cannot be created fails the pass" "1" "$(cat "$WORK/cf/rc")"
+
+given cc a.yml.schedule "$(run 1 completed failure 3 $T)"
+with_jobs cc 1 "$(never_got_a_runner)"
+touch "$WORK/cc/nocomment"
+go cc a.yml:rerun
+check "a starved run whose issue was created but whose comment failed fails the pass, as the failure path does" "1 1" \
+	"$(cat "$WORK/cc/rc") $(count cc 'issue create')"
+
+given ce a.yml.schedule "$(run 1 completed failure 2 $T)"
+touch "$WORK/ce/nocomment"
+go ce a.yml:rerun
+check "the failure path itself fails the pass when its comment fails after the create" "1 1" \
+	"$(cat "$WORK/ce/rc") $(count ce 'issue create')"
+
+# A passed run closes the issue of a run that never got a runner; a failed close fails the pass, and
+# nothing to close is quiet.
+given cl a.yml.schedule "$(run 2 completed success 1 $T)"
+issue cl open "$BOT" $OLD 1 "Scheduled run had no runner: a.yml"
+touch "$WORK/cl/noclose"
+go cl a.yml:rerun
+check "a failed close fails the pass" "1 1" "$(cat "$WORK/cl/rc") $(count cl 'issue close 7')"
+
+given nc a.yml.schedule "$(run 2 completed success 1 $T)"
+go nc a.yml:rerun
+check "nothing to close is quiet: the pass passes and closes nothing" "0 0" \
+	"$(cat "$WORK/nc/rc") $(count nc 'issue close')"
+
+# A failure after a pass keeps the issue open: the queue is not free again.
+given relapsed a.yml.schedule "$(run 2 completed failure 1 $T)" "$(run 1 completed success 1 2030-01-10T08:00:00Z)"
+with_jobs relapsed 2 "$(never_got_a_runner)"
+issue relapsed open "$BOT" $OLD 1 "Scheduled run had no runner: a.yml"
+go relapsed a.yml:rerun
+check "a starved run that failed after a pass does not close its issue" "0 1" \
+	"$(count relapsed 'issue close') $(count relapsed 'run rerun 2 -R o/r --failed')"
+
+# A publication is never started again, whatever its jobs say: its first failure is written down.
+given pubs p.yml.schedule "$(run 1 completed failure 1 $T)"
+with_jobs pubs 1 "$(never_got_a_runner)"
+go pubs p.yml:report
+check "a publication whose run never got a runner is not started again, and its failure is written down" "0 1" \
+	"$(count pubs 'run rerun') $(count pubs 'issue create -R o/r --title Scheduled run failed: p.yml')"
+
+# --- the attempts of a run, not only the latest one ----------------
+#
+# The API answers the jobs of the run with its latest attempt only: a failure of an earlier attempt is
+# only in that attempt. The jobs of every attempt are read, and a run is starved only when none of them
+# holds a real failure or an interruption.
+
+given earlier a.yml.schedule "$(run 1 completed failure 2 $T)"
+with_jobs earlier 1 "$(never_got_a_runner)"
+printf '{"jobs":[%s]}' "$(job Validate failure '"GitHub Actions 9"' '[{"name":"a"}]')" >"$WORK/earlier/jobs.1.1.json"
+printf '{"jobs":[%s]}' "$(never_got_a_runner)" >"$WORK/earlier/jobs.1.2.json"
+go earlier a.yml:rerun
+check "a run whose first attempt failed for a real reason is a failure, not a run that did not happen" "1 0" \
+	"$(count earlier 'issue create -R o/r --title Scheduled run failed: a.yml') $(count earlier 'Scheduled run had no runner')"
+
+given earlierint a.yml.schedule "$(run 1 completed failure 2 $T)"
+with_jobs earlierint 1 "$(never_got_a_runner)"
+printf '{"jobs":[%s]}' "$(job "Validate on macOS" cancelled '"GitHub Actions 9"' '[]')" >"$WORK/earlierint/jobs.1.1.json"
+printf '{"jobs":[%s]}' "$(never_got_a_runner)" >"$WORK/earlierint/jobs.1.2.json"
+go earlierint a.yml:rerun
+check "a job cancelled after a runner took it, in an earlier attempt, is a real failure too" "1 0" \
+	"$(count earlierint 'issue create -R o/r --title Scheduled run failed: a.yml') $(count earlierint 'Scheduled run had no runner')"
+
+# An attempt that cannot be read is not a run that did not happen: the run is decided as it is today.
+given unreadattempt a.yml.schedule "$(run 1 completed failure 2 $T)"
+with_jobs unreadattempt 1 "$(never_got_a_runner)"
+touch "$WORK/unreadattempt/unreadable-attempt.1"
+go unreadattempt a.yml:rerun
+check "an attempt whose jobs cannot be read is not called starved" "1 0" \
+	"$(count unreadattempt 'issue create -R o/r --title Scheduled run failed: a.yml') $(count unreadattempt 'Scheduled run had no runner')"
+
+# Past the number of attempts the jobs are read for, the run is not called starved.
+given beyondcap a.yml.schedule "$(run 1 completed failure 7 $T)"
+with_jobs beyondcap 1 "$(never_got_a_runner)"
+go beyondcap a.yml:rerun
+check "a run past the attempts that may be read is not called starved" "1 0" \
+	"$(count beyondcap 'issue create -R o/r --title Scheduled run failed: a.yml') $(count beyondcap 'Scheduled run had no runner')"
+
+given allstarved a.yml.schedule "$(run 1 completed failure 2 $T)"
+with_jobs allstarved 1 "$(never_got_a_runner)"
+printf '{"jobs":[%s]}' "$(never_got_a_runner)" >"$WORK/allstarved/jobs.1.1.json"
+printf '{"jobs":[%s]}' "$(never_got_a_runner)" >"$WORK/allstarved/jobs.1.2.json"
+go allstarved a.yml:rerun
+check "a run that never got a runner in every attempt is still started again" "1 0" \
+	"$(count allstarved 'run rerun 1 -R o/r --failed') $(count allstarved 'issue create')"
+
+# --- the bound is the attempt the run has reached, not a stale listing -----
+
+# The listing of the runs may be stale: the run itself is asked for the attempt it has reached.
+given staleattempt a.yml.schedule "$(run 1 completed failure 1 $T)"
+with_jobs staleattempt 1 "$(never_got_a_runner)"
+echo 3 >"$WORK/staleattempt/attempt.1"
+go staleattempt a.yml:rerun
+check "a stale listing cannot start a run that already reached its bound" "0 1" \
+	"$(count staleattempt 'run rerun') $(count staleattempt 'issue create -R o/r --title Scheduled run had no runner: a.yml')"
+
+# A run that cannot be asked for its attempt is not started again on a guess: the pass fails.
+given unrun a.yml.schedule "$(run 1 completed failure 1 $T)"
+with_jobs unrun 1 "$(never_got_a_runner)"
+touch "$WORK/unrun/unreadable-run"
+go unrun a.yml:rerun
+check "a run whose attempt cannot be read is started again by no pass, and the pass fails" "1 0" \
+	"$(cat "$WORK/unrun/rc") $(count unrun 'run rerun')"
+
+# --- a listing of the jobs is read whole, page by page ------------
+
+# 101 jobs: the first hundred never got a runner, the hundred and first is the last one: a failure, or
+# never got a runner too. The API counts the total given.
+many() { # <file> <total count> <conclusion of the last job: failure, or never>
+	jq -n --argjson t "$2" --arg c "$3" '{total_count: $t, jobs: [range(0; 101) as $i
+		| if $i < 100 or $c == "never" then {name: "Job \($i)", conclusion: "cancelled", runner_name: "", labels: ["macos-latest"], steps: [], started_at: "2030-01-10T09:04:49Z", completed_at: "2030-01-10T09:19:57Z"}
+		else {name: "Last", conclusion: $c, runner_name: "GitHub Actions 9", labels: ["ubuntu-26.04"], steps: [{name: "a"}], started_at: "2030-01-10T09:04:49Z", completed_at: "2030-01-10T09:19:57Z"} end]}' >"$1"
+}
+
+given manyreal a.yml.schedule "$(run 1 completed failure 2 $T)"
+many "$WORK/manyreal/jobs.1.json" 101 failure
+go manyreal a.yml:rerun
+check "a failure past the hundredth job is a failure, not a run that did not happen" "1 0" \
+	"$(count manyreal 'issue create -R o/r --title Scheduled run failed: a.yml') $(count manyreal 'Scheduled run had no runner')"
+
+given manynever a.yml.schedule "$(run 1 completed failure 3 $T)"
+many "$WORK/manynever/jobs.1.json" 101 never
+go manynever a.yml:rerun
+check "a run that never got a runner in every job of a listing past a hundred is written down" "0 1" \
+	"$(count manynever 'run rerun') $(count manynever 'issue create -R o/r --title Scheduled run had no runner: a.yml')"
+
+# 101 jobs read of 150 counted: the listing is cut off, so the run is not called starved.
+given truncated a.yml.schedule "$(run 1 completed failure 3 $T)"
+many "$WORK/truncated/jobs.1.json" 150 never
+go truncated a.yml:rerun
+check "a listing that holds fewer jobs than the API counts is not called starved" "1 0" \
+	"$(count truncated 'issue create -R o/r --title Scheduled run failed: a.yml') $(count truncated 'Scheduled run had no runner')"
+
+# --- a starvation at the bound is written down, whatever the last comment ----
+
+# The issue names the first starvation; the comment of the bot is less than a day old. A second
+# starvation, which passed a success, is written down too: the one-day rule is for repeated failures.
+given twiceover a.yml.schedule "$(run 2 completed failure 3 $T)" "$(run 1 completed success 1 2030-01-10T08:00:00Z)"
+with_jobs twiceover 2 "$(never_got_a_runner)"
+issue twiceover open "$BOT" $OLD 1 "Scheduled run had no runner: a.yml"
+comment twiceover "$BOT" $NEWS "${MARK}1 -->"
+go twiceover a.yml:rerun
+check "a second starvation of the same day is written down too" "1" "$(count twiceover 'issue comment 7')"
+
+# --- a run that a person cancelled as a whole is neither re-run nor reported --------
+
+# The run itself concluded cancelled: its jobs read as starved, but no pass starts it again or writes it
+# down, because a cancelled run is left out of the runs the retry reads.
+given cancelrun a.yml.schedule "$(run 1 completed cancelled 1 $T)"
+with_jobs cancelrun 1 "$(never_got_a_runner)"
+go cancelrun a.yml:rerun
+check "a starved run whose own conclusion is cancelled is neither started again nor written down" "0 0 0" \
+	"$(count cancelrun 'run rerun') $(count cancelrun 'issue create') $(cat "$WORK/cancelrun/rc")"
+
+# --- text from the API is made inert in an issue and in a comment --------
+#
+# A job name, a label and a run URL come from GitHub: they reach the body of an issue as code, with
+# their control characters removed and their length cut, and an empty name as (unnamed).
+
+bt="$(printf '\x60')"
+long="$(printf '%500s' '' | tr ' ' a)"
+a80="${long:0:80}"
+
+given nlname a.yml.schedule "$(run 1 completed failure 3 $T)"
+with_jobs nlname 1 "$(job 'Validate\nthe runner' cancelled '""' '[]')" "$(job Commit skipped null '[]')"
+go nlname a.yml:rerun
+check "a job name with a newline is written as one line of code, in the issue and in its comment" "1 1" \
+	"$(count nlname "issue create .*the job ${bt}Validatethe runner${bt} (runner label ${bt}macos-latest${bt})") $(count nlname "issue comment .*the job ${bt}Validatethe runner${bt} (runner label ${bt}macos-latest${bt})")"
+
+given btname a.yml.schedule "$(run 1 completed failure 3 $T)"
+with_jobs btname 1 "$(job "Validate ${bt}whoami${bt}" cancelled '""' '[]')" "$(job Commit skipped null '[]')"
+go btname a.yml:rerun
+check "a job name with a backtick cannot end the code of the body" "1 1" \
+	"$(count btname "issue create .*the job ${bt}Validate whoami${bt} (runner label") $(count btname "issue comment .*the job ${bt}Validate whoami${bt} (runner label")"
+
+given herename a.yml.schedule "$(run 1 completed failure 3 $T)"
+with_jobs herename 1 "$(job 'Validate @here' cancelled '""' '[]')" "$(job Commit skipped null '[]')"
+go herename a.yml:rerun
+check "a job name with an @ mention is shown as code, where it does not ping" "1 1" \
+	"$(count herename "issue create .*the job ${bt}Validate @here${bt} (runner label") $(count herename "issue comment .*the job ${bt}Validate @here${bt} (runner label")"
+
+given longname a.yml.schedule "$(run 1 completed failure 3 $T)"
+with_jobs longname 1 "$(job "$long" cancelled '""' '[]')" "$(job Commit skipped null '[]')"
+go longname a.yml:rerun
+check "a job name of 500 characters is cut at 80 and shown as code" "1 1" \
+	"$(count longname "issue create .*the job ${bt}$a80${bt} (runner label") $(count longname "issue comment .*the job ${bt}$a80${bt} (runner label")"
+
+given ctrlname a.yml.schedule "$(run 1 completed failure 3 $T)"
+with_jobs ctrlname 1 "$(job '\u0001\u0002' cancelled '""' '[]')" "$(job Commit skipped null '[]')"
+go ctrlname a.yml:rerun
+check "a job name of control characters only is shown as (unnamed)" "1 1" \
+	"$(count ctrlname 'issue create .*the job (unnamed) (runner label') $(count ctrlname 'issue comment .*the job (unnamed) (runner label')"
+
+given labelname a.yml.schedule "$(run 1 completed failure 3 $T)"
+with_jobs labelname 1 "$(job "Validate on macOS" cancelled '""' '[]' 'macOS | rm -rf /')" "$(job Commit skipped null '[]')"
+go labelname a.yml:rerun
+check "a runner label with a bar and spaces is shown as code" "1 1" \
+	"$(count labelname "issue create .*the job ${bt}Validate on macOS${bt} (runner label ${bt}macOS | rm -rf /${bt})") $(count labelname "issue comment .*the job ${bt}Validate on macOS${bt} (runner label ${bt}macOS | rm -rf /${bt})")"
+
+given urlcase a.yml.schedule '{"id":1,"status":"completed","conclusion":"failure","run_attempt":2,"created_at":"2030-01-10T09:00:00Z","html_url":"https://x/r/1@here`x","actor":{"login":"someone"}}'
+go urlcase a.yml:rerun
+check "a run URL in the body of the failure path is shown as code" "1" \
+	"$(count urlcase "issue create .*${bt}https://x/r/1@herex${bt}")"
+
+given closenamed a.yml.schedule "$(run 2 completed success 1 $T)"
+issue closenamed open "$BOT" $OLD 1 "Scheduled run had no runner: a.yml"
+go closenamed a.yml:rerun
+check "the comment that closes the issue names the run that passed as code" "1" \
+	"$(count closenamed "issue close 7 .*passed again (${bt}https://x/r/2${bt})")"
 
 echo "$pass passed, $fail failed"
 printf 'DONE %s %d %d\n' "${BASH_SOURCE[0]##*/}" "$pass" "$fail"

@@ -1,17 +1,55 @@
 # The retry of failed scheduled runs. Same format as tests/mutation/catalog.txt.
-retry-first-only	scripts/monitoring/retry-scheduled.sh	[ "$attempt" = 1 ] && recent "$created" || return 0	recent "$created" || return 0	tests/monitoring/retry-scheduled.test.sh
+retry-first-only	scripts/monitoring/retry-scheduled.sh	[ "$(gh api "repos/${REPO}/actions/runs/$id" --jq .run_attempt)" = 1 ] || return 0	true	tests/monitoring/retry-scheduled.test.sh
 retry-quiet	scripts/monitoring/retry-scheduled.sh	if [ -n "$second" ] && [ "$mode" != quiet ]	if [ -n "$second" ] && [ "$mode" != none ]	tests/monitoring/retry-scheduled.test.sh
 retry-reread	scripts/monitoring/retry-scheduled.sh	[ "$attempt" = 3 ] || sleep "$RETRY_SECONDS"	[ "$attempt" = 3 ] || break	tests/monitoring/retry-scheduled.test.sh
 retry-confirm	scripts/monitoring/retry-scheduled.sh	--jq .run_attempt)" = 1 ] || return 0	--jq .run_attempt)" != 0 ] || return 0	tests/monitoring/retry-scheduled.test.sh
 retry-stuck	scripts/monitoring/retry-scheduled.sh	-ge $((STUCK_HOURS * 3600)) ] || return 1	-ge 0 ] || return 1	tests/monitoring/retry-scheduled.test.sh
 retry-second-attempt	scripts/monitoring/retry-scheduled.sh	second="$(failure "$list" 2)"	second="$(failure "$list" 9)"	tests/monitoring/retry-scheduled.test.sh
-retry-seen-url	scripts/monitoring/retry-scheduled.sh	grep -qxF -- "$line" < <(	grep -qxF -- "none" < <(	tests/monitoring/retry-scheduled.test.sh
-retry-reopen	scripts/monitoring/retry-scheduled.sh	[ "$(jq -r .state <<<"$issue")" = open ] ||	true ||	tests/monitoring/retry-scheduled.test.sh
-retry-author	scripts/monitoring/retry-scheduled.sh	select(.user.login == \"$BOT\" and	select(.user.login != \"\" and	tests/monitoring/retry-scheduled.test.sh
-retry-issue-author	scripts/monitoring/retry-scheduled.sh	.title == $t and .user.login == $b	.title == $t and .user.login != ""	tests/monitoring/retry-scheduled.test.sh
-retry-day	scripts/monitoring/retry-scheduled.sh	-lt 86400 ]	-lt 0 ]	tests/monitoring/retry-scheduled.test.sh
+retry-seen-url	scripts/monitoring/retry-scheduled.sh	grep -qxF -- "$line" < <(	grep -qxF -- "none" < <(	tests/monitoring/retry-scheduled/retry-scheduled-issue.test.sh
+retry-reopen	scripts/monitoring/retry-scheduled.sh	[ "$(jq -r .state <<<"$issue")" = open ] ||	true ||	tests/monitoring/retry-scheduled/retry-scheduled-issue.test.sh
+retry-author	scripts/monitoring/retry-scheduled.sh	select(.user.login == \"$BOT\" and	select(.user.login != \"\" and	tests/monitoring/retry-scheduled/retry-scheduled-issue.test.sh
+retry-issue-author	scripts/monitoring/retry-scheduled.sh	.title == $t and .user.login == $b	.title == $t and .user.login != ""	tests/monitoring/retry-scheduled/retry-scheduled-issue.test.sh
+retry-day	scripts/monitoring/retry-scheduled.sh	-lt 86400 ]	-lt 0 ]	tests/monitoring/retry-scheduled/retry-scheduled-issue.test.sh
 retry-report-mode	scripts/monitoring/retry-scheduled.sh	report) report_first "$wf" "$list" ;;	report) rerun_once "$wf" rerun "$list" ;;	tests/monitoring/retry-scheduled.test.sh
 retry-since-success	scripts/monitoring/retry-scheduled.sh	[$r[:($ok // length)][] |	[$r[] |	tests/monitoring/retry-scheduled.test.sh
-retry-edited	scripts/monitoring/retry-scheduled.sh	 and .updated_at == .created_at) |	) |	tests/monitoring/retry-scheduled.test.sh
+retry-edited	scripts/monitoring/retry-scheduled.sh	 and .updated_at == .created_at) |	) |	tests/monitoring/retry-scheduled/retry-scheduled-issue.test.sh
 retry-comment-create	scripts/monitoring/retry-scheduled.sh	gh issue comment "$url" -R "$REPO" --body "$body" >/dev/null	true	tests/monitoring/retry-scheduled.test.sh
-retry-empty-history	scripts/monitoring/retry-scheduled.sh	{ grep . || true; }	grep .	tests/monitoring/retry-scheduled.test.sh
+retry-empty-history	scripts/monitoring/retry-scheduled.sh	{ grep . || true; }	grep .	tests/monitoring/retry-scheduled/retry-scheduled-issue.test.sh
+retry-starved-real	scripts/monitoring/retry-scheduled.sh	failed: .conclusion | IN("failure", "timed_out", "startup_failure");	failed: .conclusion == "success";	tests/monitoring/retry-scheduled/retry-scheduled-starved-classify.test.sh
+retry-starved-interrupted	scripts/monitoring/retry-scheduled.sh	interrupted: .conclusion == "cancelled" and (((.runner_name // "") | length) > 0 or (.steps | length) > 0);	interrupted: false;	tests/monitoring/retry-scheduled/retry-scheduled-starved-classify.test.sh
+retry-starved-bound	scripts/monitoring/retry-scheduled.sh	[ "$attempt" -ge "$STARVED_ATTEMPTS" ]	[ "$attempt" -ge 99 ]	tests/monitoring/retry-scheduled/retry-scheduled-starved-classify.test.sh
+retry-starved-only-one	scripts/monitoring/retry-scheduled.sh	if [ "$count" != 1 ]; then	if [ "$count" -lt 1 ]; then	tests/monitoring/retry-scheduled/retry-scheduled-starved-classify.test.sh
+retry-starved-title	scripts/monitoring/retry-scheduled.sh	starved_title() { printf 'Scheduled run had no runner: %s' "$1"; }	starved_title() { printf 'Scheduled run failed: %s' "$1"; }	tests/monitoring/retry-scheduled/retry-scheduled-starved-classify.test.sh
+retry-starved-unreadable	scripts/monitoring/retry-scheduled.sh	joblist="$(all_attempts_jobs "$id" "$attempt")" || { echo none; return 0; }	joblist="$(all_attempts_jobs "$id" "$attempt")" || joblist='[{"conclusion":"cancelled","runner_name":"","steps":[]}]'	tests/monitoring/retry-scheduled.test.sh
+retry-starved-close	scripts/monitoring/retry-scheduled.sh	gh issue close "$number" -R "$REPO" --comment \	gh issue comment "$number" -R "$REPO" --comment \	tests/monitoring/retry-scheduled/retry-scheduled-starved-close.test.sh
+retry-starved-close-open	scripts/monitoring/retry-scheduled.sh	 and .state == "open")] | max_by(.number) // empty'	)] | max_by(.number) // empty'	tests/monitoring/retry-scheduled/retry-scheduled-starved-close.test.sh
+retry-starved-close-when	scripts/monitoring/retry-scheduled.sh	if [ "$count" = 0 ]; then	if [ "$count" != 0 ]; then	tests/monitoring/retry-scheduled/retry-scheduled-starved-classify.test.sh
+retry-starved-close-passed	scripts/monitoring/retry-scheduled.sh	[ -n "$passed" ] || { echo none; return 0; }	[ -n "$passed" ] || true	tests/monitoring/retry-scheduled/retry-scheduled-starved-close.test.sh
+retry-starved-close-marker	scripts/monitoring/retry-scheduled.sh	and ((.body // "") | contains($m)) and .state == "open")]	and .state == "open")]	tests/monitoring/retry-scheduled/retry-scheduled-starved-close.test.sh
+retry-starved-close-author	scripts/monitoring/retry-scheduled.sh	--arg t "$(starved_title "$1")" --arg b "$BOT" --arg m "$MARK" '[.[] | select(.user.login == $b and .title == $t	--arg t "$(starved_title "$1")" --arg b "$BOT" --arg m "$MARK" '[.[] | select(.title == $t	tests/monitoring/retry-scheduled/retry-scheduled-starved-close.test.sh
+retry-starved-close-title	scripts/monitoring/retry-scheduled.sh	--arg t "$(starved_title "$1")"	--arg t "Scheduled run failed: $1"	tests/monitoring/retry-scheduled/retry-scheduled-starved-close.test.sh
+retry-starved-restart-age	scripts/monitoring/retry-scheduled.sh	-ge "$STUCK_HOURS" ] || return 1	-ge "$STUCK_HOURS" ] || return 0	tests/monitoring/retry-scheduled/retry-scheduled-starved-bound.test.sh
+retry-starved-restart-quiet	scripts/monitoring/retry-scheduled.sh	[ "$mode" != quiet ] || return 0	true	tests/monitoring/retry-scheduled/retry-scheduled-starved-bound.test.sh
+retry-starved-restart-says	scripts/monitoring/retry-scheduled.sh	The scheduled run of $1 never got a runner, and it could not be started again:	The scheduled run of $1 never got a runner:	tests/monitoring/retry-scheduled/retry-scheduled-starved-bound.test.sh
+retry-starved-pub-mode	scripts/monitoring/retry-scheduled.sh	rerun | quiet) ;;	rerun | quiet | report) ;;	tests/monitoring/retry-scheduled/retry-scheduled-starved-bound.test.sh
+retry-starved-create-swallow	scripts/monitoring/retry-scheduled.sh	url="$(gh issue create -R "$REPO" --title "$title" "${flags[@]}" --body "$body")"	url="$(gh issue create -R "$REPO" --title "$title" "${flags[@]}" --body "$body")" || true	tests/monitoring/retry-scheduled/retry-scheduled-starved-bound.test.sh
+retry-starved-comment-swallow	scripts/monitoring/retry-scheduled.sh	gh issue comment "$url" -R "$REPO" --body "$body" >/dev/null	gh issue comment "$url" -R "$REPO" --body "$body" >/dev/null || true	tests/monitoring/retry-scheduled/retry-scheduled-starved-bound.test.sh
+retry-starved-close-swallow	scripts/monitoring/retry-scheduled.sh	gh issue close "$number" -R "$REPO" --comment \	! gh issue close "$number" -R "$REPO" --comment \	tests/monitoring/retry-scheduled/retry-scheduled-starved-close.test.sh
+retry-starved-every-attempt	scripts/monitoring/retry-scheduled.sh	for attempt in $(seq 1 "$attempts"); do	for attempt in "$attempts"; do	tests/monitoring/retry-scheduled/retry-scheduled-starved-attempts.test.sh
+retry-starved-attempt-closed	scripts/monitoring/retry-scheduled.sh	list="$(attempt_jobs "$id" "$attempt")" || return 1	list="$(attempt_jobs "$id" "$attempt")" || list='[]'	tests/monitoring/retry-scheduled/retry-scheduled-starved-attempts.test.sh
+retry-starved-cap	scripts/monitoring/retry-scheduled.sh	[ "$attempt" -le "$MAX_ATTEMPT_READS" ] || { echo none; return 0; }	:	tests/monitoring/retry-scheduled/retry-scheduled-starved-attempts.test.sh
+retry-starved-run-attempt	scripts/monitoring/retry-scheduled.sh	attempt="$(gh api "repos/${REPO}/actions/runs/$id" --jq .run_attempt)" || return 1	attempt="$attempt" || return 1	tests/monitoring/retry-scheduled/retry-scheduled-starved-bound.test.sh
+retry-starved-run-attempt-unread	scripts/monitoring/retry-scheduled.sh	attempt="$(gh api "repos/${REPO}/actions/runs/$id" --jq .run_attempt)" || return 1	attempt="$(gh api "repos/${REPO}/actions/runs/$id" --jq .run_attempt)" || attempt=1	tests/monitoring/retry-scheduled/retry-scheduled-starved-bound.test.sh
+retry-starved-job-pages	scripts/monitoring/retry-scheduled.sh	for p in $(seq 1 "$MAX_JOB_PAGES"); do	for p in 1; do	tests/monitoring/retry-scheduled/retry-scheduled-starved-attempts.test.sh
+retry-starved-truncated	scripts/monitoring/retry-scheduled.sh	[ "$(jq length <<<"$got")" -gt 0 ] && [ "$(jq length <<<"$got")" -ge "$total" ] || return 1	:	tests/monitoring/retry-scheduled/retry-scheduled-starved-attempts.test.sh
+retry-starved-always	scripts/monitoring/retry-scheduled.sh	if [ "$always" != always ] && [ -n "$last" ]	if [ -n "$last" ]	tests/monitoring/retry-scheduled/retry-scheduled-starved-bound.test.sh
+retry-starved-always-flag	scripts/monitoring/retry-scheduled.sh	report "$(starved_title "$wf")" "$wf" "$url" "$body" always	report "$(starved_title "$wf")" "$wf" "$url" "$body"	tests/monitoring/retry-scheduled/retry-scheduled-starved-bound.test.sh
+retry-neutral-strip-control	scripts/monitoring/retry-scheduled.sh	gsub("[[:cntrl:]]"; "") | 	. | 	tests/monitoring/retry-scheduled/retry-scheduled-api-text.test.sh
+retry-neutral-strip-backtick	scripts/monitoring/retry-scheduled.sh	gsub("`"; "") | 	. | 	tests/monitoring/retry-scheduled/retry-scheduled-api-text.test.sh
+retry-neutral-cut	scripts/monitoring/retry-scheduled.sh	| .[0:$m]'	'	tests/monitoring/retry-scheduled/retry-scheduled-api-text.test.sh
+retry-neutral-wrap	scripts/monitoring/retry-scheduled.sh	printf '\x60%s\x60' "$out"	printf '%s' "$out"	tests/monitoring/retry-scheduled/retry-scheduled-api-text.test.sh
+retry-neutral-unnamed	scripts/monitoring/retry-scheduled.sh	printf '(unnamed)'	printf '\x60\x60'	tests/monitoring/retry-scheduled/retry-scheduled-api-text.test.sh
+retry-neutral-job	scripts/monitoring/retry-scheduled.sh	job="$(neutral "$(jq -r .job <<<"$facts")")" || return 1	job="$(jq -r .job <<<"$facts")" || return 1	tests/monitoring/retry-scheduled/retry-scheduled-api-text.test.sh
+retry-neutral-label	scripts/monitoring/retry-scheduled.sh	label="$(neutral "$(jq -r .label <<<"$facts")")" || return 1	label="$(jq -r .label <<<"$facts")" || return 1	tests/monitoring/retry-scheduled/retry-scheduled-api-text.test.sh
+retry-neutral-run-url	scripts/monitoring/retry-scheduled.sh	body="$what $(neutral "$run" 200)"	body="$what $run"	tests/monitoring/retry-scheduled/retry-scheduled-api-text.test.sh
+retry-neutral-passed	scripts/monitoring/retry-scheduled.sh	passed="$(neutral "$3" 200)" || return 1	passed="$3"	tests/monitoring/retry-scheduled/retry-scheduled-api-text.test.sh

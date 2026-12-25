@@ -62,6 +62,13 @@ tests/monitoring/common-switch-forms.test.sh -
 tests/ci/policy/rules/drift-watchers-transfer-cap.test.sh -
 tests/monitoring/check-push-to-main.test.sh -
 tests/monitoring/report-failure.test.sh -
+tests/monitoring/retry-scheduled.test.sh -
+tests/monitoring/retry-scheduled/retry-scheduled-issue.test.sh -
+tests/monitoring/retry-scheduled/retry-scheduled-starved-classify.test.sh -
+tests/monitoring/retry-scheduled/retry-scheduled-starved-bound.test.sh -
+tests/monitoring/retry-scheduled/retry-scheduled-starved-close.test.sh -
+tests/monitoring/retry-scheduled/retry-scheduled-starved-attempts.test.sh -
+tests/monitoring/retry-scheduled/retry-scheduled-api-text.test.sh -
 tests/monitoring/check-render-drift.test.sh -
 tests/monitoring/check-render-drift/check-render-drift-drift.test.sh -
 tests/monitoring/check-render-drift/check-render-drift-missing.test.sh -

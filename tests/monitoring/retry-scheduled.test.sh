@@ -1,97 +1,22 @@
 #!/usr/bin/env bash
 #
-# A failed scheduled run is started again once, and the second failure is written down.
-# A stand-in for gh answers from files and records what it was asked to change.
+# Tests for scripts/monitoring/retry-scheduled.sh: the re-run of a failed run, and the publication modes.
+#
+# A failed scheduled run is started again once, and a second failure is written down. The first
+# part of the retry suite: the path of a failed run that never got a runner is in the parts beside it.
 #
 # Requires: bash, jq.
 set -euo pipefail
-export LC_ALL=C
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SCRIPT="$HERE/scripts/monitoring/retry-scheduled.sh"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091 # the fixture is sourced from a path built at run time
+. "$here/../fixtures/retry-scheduled/retry-scheduled-fixture.sh"
+# The counters and the literals the cases read are the fixture's: they are declared here too,
+# so that the linter sees them assigned and the values stay the fixture's.
 pass=0
 fail=0
-check() { # <description> <expected> <actual>
-	if [ "$2" = "$3" ]; then
-		pass=$((pass + 1))
-		echo "ok    $1"
-	else
-		fail=$((fail + 1))
-		echo "FAIL  $1"
-		echo "        expected: $2"
-		echo "        actual:   $3"
-	fi
-}
-
-mkdir -p "$WORK/bin"
-cat >"$WORK/bin/gh" <<'GH'
-#!/usr/bin/env bash
-filter=.
-args=("$@")
-for ((i = 0; i < ${#args[@]}; i++)); do [ "${args[i]}" != --jq ] || filter="${args[i + 1]}"; done
-url=""
-for a in "$@"; do case "$a" in repos/*) url="$a" ;; esac; done
-case "$1 $2" in
-"api "*)
-	case "$url" in
-	*/actions/runs/*) cat "$CASE/attempt.${url##*/}" 2>/dev/null || echo 1 ;;
-	*/comments*)
-		number="${url%/comments*}"
-		jq -r "$filter" "$CASE/comments.${number##*/}.json" 2>/dev/null || true
-		;;
-	*/issues\?*) jq "$filter" "$CASE/issues.json" 2>/dev/null || true ;;
-	*)
-		event="${url##*event=}"
-		event="${event%%&*}"
-		wf="${url%/runs*}"
-		[ -e "$CASE/unreadable.${wf##*/}" ] && exit 1
-		if [ -e "$CASE/stale" ]; then
-			rm "$CASE/stale"
-			echo '{"workflow_runs":[]}'
-			exit 0
-		fi
-		cat "$CASE/${wf##*/}.$event.json" 2>/dev/null || echo '{"workflow_runs":[]}'
-		;;
-	esac
-	;;
-"issue create" | "issue comment" | "issue reopen")
-	echo "$*" | tr '\n' ' ' >>"$CASE/done"
-	echo >>"$CASE/done"
-	[ "$2" != create ] || echo https://github.com/o/r/issues/7
-	;;
-"run rerun")
-	echo "$*" >>"$CASE/done"
-	[ ! -e "$CASE/norerun" ]
-	;;
-*) echo "$*" >>"$CASE/done"; exit 1 ;;
-esac
-GH
-chmod +x "$WORK/bin/gh"
-
-NOW="$(date -u -d 2030-01-10T12:00:00Z +%s)"
-run() { # <id> <status> <conclusion> <attempt> <created> [actor]
-	printf '{"id":%s,"status":"%s","conclusion":"%s","run_attempt":%s,"created_at":"%s","html_url":"https://x/r/%s","actor":{"login":"%s"}}' \
-		"$1" "$2" "$3" "$4" "$5" "$1" "${6:-someone}"
-}
-given() { # <case> <workflow.event> <run>...
-	local dir="$WORK/$1" file="$2"
-	shift 2
-	mkdir -p "$dir"
-	local IFS=,
-	printf '{"workflow_runs":[%s]}' "$*" >"$dir/$file.json"
-}
-go() { # <case> <watched>
-	mkdir -p "$WORK/$1"
-	touch "$WORK/$1/done"
-	PATH="$WORK/bin:$PATH" CASE="$WORK/$1" REPO=o/r WATCHED="$2" NOW="$NOW" RETRY_SECONDS=0 \
-		bash "$SCRIPT" >"$WORK/$1/out" 2>&1 && echo 0 >"$WORK/$1/rc" || echo $? >"$WORK/$1/rc"
-}
-count() { grep -c -- "$2" "$WORK/$1/done" || true; }
-did() { wc -l <"$WORK/$1/done" | tr -d ' '; }
-
 T=2030-01-10T09:00:00Z
+
 given first a.yml.schedule "$(run 1 completed failure 1 $T)"
 go first a.yml:rerun
 check "a first failure is started again, failed jobs only" "1" "$(count first 'run rerun 1 -R o/r --failed')"
@@ -147,90 +72,6 @@ given already a.yml.schedule "$(run 1 completed failure 1 $T)"
 echo 2 >"$WORK/already/attempt.1"
 go already a.yml:rerun
 check "a stale listing cannot start a second attempt again" "0" "$(did already)"
-
-BOT='github-actions[bot]'
-MARK='<!-- retry-scheduled: https://x/r/'
-issue() { # <case> <state> <author> <created> <run in the body, or none>
-	local body="text"
-	[ "$5" = none ] || body="text
-$MARK$5 -->"
-	jq -n --arg s "$2" --arg a "$3" --arg c "$4" --arg b "$body" \
-		'[{number:7,title:"Scheduled run failed: a.yml",state:$s,user:{login:$a},created_at:$c,body:$b}]' >"$WORK/$1/issues.json"
-}
-comment() { # <case> <author> <created> <body>
-	jq -n --arg a "$2" --arg c "$3" --arg b "$4" --arg u "${5:-$3}" \
-		'[{user:{login:$a},created_at:$c,updated_at:$u,body:$b}]' >"$WORK/$1/comments.7.json"
-}
-OLD=2030-01-01T00:00:00Z
-NEWS=2030-01-10T11:00:00Z
-second() { given "$1" a.yml.schedule "$(run 5 completed failure 2 $T)"; }
-
-second closed
-issue closed closed "$BOT" $OLD 1
-go closed a.yml:rerun
-check "a closed issue is reopened and commented, not doubled" "1 1 0" "$(count closed 'issue reopen 7') $(count closed 'issue comment 7') $(count closed 'issue create')"
-
-second known
-issue known closed "$BOT" $OLD 1
-comment known "$BOT" $OLD "${MARK}5 -->"
-go known a.yml:rerun
-check "a run the bot wrote down is not written twice, closed or not" "0" "$(did known)"
-
-second incomment
-issue incomment open "$BOT" $OLD 1
-comment incomment "$BOT" $OLD "${MARK}5 -->"
-go incomment a.yml:rerun
-check "a run the bot wrote in a comment counts too" "0" "$(did incomment)"
-
-second bodyedit
-issue bodyedit open "$BOT" $OLD 5
-go bodyedit a.yml:rerun
-check "a marker put into the body hides nothing" "1" "$(count bodyedit 'issue comment 7')"
-
-second reworked
-issue reworked open "$BOT" $OLD 1
-comment reworked "$BOT" $OLD "${MARK}5 -->" $NEWS
-go reworked a.yml:rerun
-check "nor does a comment of the bot that was edited" "1" "$(count reworked 'issue comment 7')"
-check "and the pass ends well with nothing to trust" "0" "$(cat "$WORK/reworked/rc")"
-
-second forged
-issue forged open "$BOT" $OLD 1
-comment forged outsider $OLD "${MARK}5 -->"
-go forged a.yml:rerun
-check "the marker written by someone else counts for nothing" "1" "$(count forged 'issue comment 7')"
-
-second chatter
-issue chatter closed "$BOT" $OLD 1
-comment chatter outsider $NEWS "any news?"
-go chatter a.yml:rerun
-check "someone else's news does not hide the failure" "1 1" "$(count chatter 'issue reopen 7') $(count chatter 'issue comment 7')"
-
-second busy
-issue busy closed "$BOT" $OLD 1
-comment busy "$BOT" $NEWS "${MARK}4 -->"
-go busy a.yml:rerun
-check "the bot wrote in the last day: reopened, no comment" "1 0" "$(count busy 'issue reopen 7') $(count busy 'issue comment')"
-
-# A history long enough that `cut` is still writing when `grep` has matched the first line. A
-# pipeline into `grep -q` under pipefail then fails with SIGPIPE and the run is written again.
-second bigcomments
-issue bigcomments open "$BOT" $OLD 1
-jq -n --arg a "$BOT" --arg c "$OLD" --arg m "$MARK" \
-	'[range(0; 20000) | {user: {login: $a}, created_at: $c, updated_at: $c, body: (if . == 0 then $m + "5 -->" else $m + "r\(.) -->" end)}]' \
-	>"$WORK/bigcomments/comments.7.json"
-go bigcomments a.yml:rerun
-check "a long history whose first line matches is still already reported" "0" "$(did bigcomments)"
-
-second foreign
-issue foreign open outsider $OLD 5
-go foreign a.yml:rerun
-check "an issue of the same title by someone else is not the report" "1" "$(count foreign 'issue create')"
-
-second unmarked
-issue unmarked open "$BOT" $OLD none
-go unmarked a.yml:rerun
-check "nor is one of the bot without the marker" "1" "$(count unmarked 'issue create')"
 
 given pub p.yml.schedule "$(run 1 completed failure 1 $T)"
 go pub p.yml:report

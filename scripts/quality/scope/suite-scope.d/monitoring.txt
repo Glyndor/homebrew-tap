@@ -27,6 +27,31 @@ tests/monitoring/report-failure.test.sh
 tests/monitoring/retry-scheduled.test.sh
 	scripts/monitoring/retry-scheduled.sh
 	tests/monitoring/**
+	tests/fixtures/retry-scheduled/**
+
+tests/monitoring/retry-scheduled/retry-scheduled-issue.test.sh
+	scripts/monitoring/retry-scheduled.sh
+	tests/fixtures/retry-scheduled/**
+
+tests/monitoring/retry-scheduled/retry-scheduled-starved-classify.test.sh
+	scripts/monitoring/retry-scheduled.sh
+	tests/fixtures/retry-scheduled/**
+
+tests/monitoring/retry-scheduled/retry-scheduled-starved-bound.test.sh
+	scripts/monitoring/retry-scheduled.sh
+	tests/fixtures/retry-scheduled/**
+
+tests/monitoring/retry-scheduled/retry-scheduled-starved-close.test.sh
+	scripts/monitoring/retry-scheduled.sh
+	tests/fixtures/retry-scheduled/**
+
+tests/monitoring/retry-scheduled/retry-scheduled-starved-attempts.test.sh
+	scripts/monitoring/retry-scheduled.sh
+	tests/fixtures/retry-scheduled/**
+
+tests/monitoring/retry-scheduled/retry-scheduled-api-text.test.sh
+	scripts/monitoring/retry-scheduled.sh
+	tests/fixtures/retry-scheduled/**
 
 # The install of a formula from the tap and the search of the formula before it read the history of the
 # formulae and the workflow that runs them; the workflow, which runs them on a push, is read by the policy suite.

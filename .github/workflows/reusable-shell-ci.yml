@@ -252,10 +252,10 @@ jobs:
     # 2026-11-20. The image is named because this job's verdict depends on the
     # tools it ships, so a new image arrives as a commit and not overnight.
     runs-on: ubuntu-26.04
-    # Worst measured run across the three channels is 83s in apt; the suite
-    # grows with the tree, so this is the one job that earns more than the
-    # floor.
-    timeout-minutes: 15
+    # The same ceiling in every channel, so the copies do not drift. apt runs
+    # the suites of its recovery in this job and has taken 838 s; the six-hour
+    # default is what a hang would otherwise cost.
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: ${{ inputs.working-directory }}

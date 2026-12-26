@@ -249,6 +249,17 @@ jobs:
       workflow: mutation.yml
       max-age-days: 15
 
+  # A daily cron, so three days, as the rule above. The merge pass runs at 03:51 UTC, and a pass with
+  # no open Dependabot pull request ends green, so a successful scheduled run is on record each day.
+  freshness-dependabot-merge:
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/reusable-schedule-freshness.yml
+    with:
+      workflow: dependabot-merge.yml
+      max-age-days: 3
+
   # What lets CI skip the suites on a push to main is the ruleset: the branch has to be up to
   # date, the aggregator and the checks that judge a pull request are required, and nobody
   # bypasses, so the tree that lands is the tree a pull request tested. This reads what is in
